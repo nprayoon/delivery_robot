@@ -9,11 +9,11 @@
     589214.4861573379,
     4477203.233841937
   ],
-  "sidewalk_m": 3.0,
+  "sidewalk_m": 4.0,
   "elevation_res_m": 1.0,
   "elevation_source": "USGS 3DEP (bare earth), row 0 = north",
-  "num_paths": 4648,
-  "num_stairs": 212,
+  "num_paths": 4824,
+  "num_stairs": 234,
   "num_buildings": 213,
   "attribution": "Map data (c) OpenStreetMap contributors, ODbL"
 }

@@ -19,18 +19,12 @@
       218.2
     ],
     "floor_tag": null,
-    "terrain_floor": 5,
-    "floor": "5",
-    "floor_index": 3,
-    "floor_source": "plan",
-    "building_floors": [
-      "LL",
-      "3",
-      "4",
-      "5",
-      "6"
-    ],
-    "floor_plan": "Scott Hall",
+    "terrain_floor": 8,
+    "floor": "8",
+    "floor_index": 7,
+    "floor_source": "terrain",
+    "building_floors": null,
+    "floor_plan": null,
     "reachable": true
   },
   {
@@ -53,18 +47,12 @@
       227.57
     ],
     "floor_tag": "5",
-    "terrain_floor": 5,
+    "terrain_floor": 8,
     "floor": "5",
-    "floor_index": 3,
+    "floor_index": 4,
     "floor_source": "osm",
-    "building_floors": [
-      "LL",
-      "3",
-      "4",
-      "5",
-      "6"
-    ],
-    "floor_plan": "Scott Hall",
+    "building_floors": null,
+    "floor_plan": null,
     "reachable": true
   },
   {
@@ -87,7 +75,7 @@
       227.57
     ],
     "floor_tag": "5",
-    "terrain_floor": 5,
+    "terrain_floor": 8,
     "floor": "5",
     "floor_index": 4,
     "floor_source": "osm",
@@ -179,19 +167,9 @@
     "terrain_floor": 1,
     "floor": "1",
     "floor_index": 0,
-    "floor_source": "plan",
-    "building_floors": [
-      "1",
-      "2",
-      "3",
-      "4",
-      "5",
-      "6",
-      "7",
-      "8",
-      "9"
-    ],
-    "floor_plan": "Gates Hillman Centers",
+    "floor_source": "terrain",
+    "building_floors": null,
+    "floor_plan": null,
     "reachable": true
   },
   {
@@ -217,19 +195,9 @@
     "terrain_floor": 2,
     "floor": "2",
     "floor_index": 1,
-    "floor_source": "plan",
-    "building_floors": [
-      "1",
-      "2",
-      "3",
-      "4",
-      "5",
-      "6",
-      "7",
-      "8",
-      "9"
-    ],
-    "floor_plan": "Gates Hillman Centers",
+    "floor_source": "terrain",
+    "building_floors": null,
+    "floor_plan": null,
     "reachable": true
   },
   {
@@ -255,19 +223,9 @@
     "terrain_floor": 2,
     "floor": "2",
     "floor_index": 1,
-    "floor_source": "plan",
-    "building_floors": [
-      "1",
-      "2",
-      "3",
-      "4",
-      "5",
-      "6",
-      "7",
-      "8",
-      "9"
-    ],
-    "floor_plan": "Gates Hillman Centers",
+    "floor_source": "terrain",
+    "building_floors": null,
+    "floor_plan": null,
     "reachable": true
   },
   {
@@ -277,41 +235,31 @@
     "source": "osm",
     "entrance_osm_id": "node/303350140",
     "door_xy": [
-      248.57,
-      200.27
+      248.69,
+      200.68
     ],
     "doorstep_xy": [
-      248.57,
-      200.27
+      248.69,
+      200.68
     ],
     "doorstep_m": 0.0,
     "delivery_xy": [
-      248.39,
-      199.54
+      248.51,
+      199.96
     ],
     "floor_tag": "5",
     "terrain_floor": 6,
     "floor": "5",
     "floor_index": 4,
     "floor_source": "osm",
-    "building_floors": [
-      "1",
-      "2",
-      "3",
-      "4",
-      "5",
-      "6",
-      "7",
-      "8",
-      "9"
-    ],
-    "floor_plan": "Wean Hall",
+    "building_floors": null,
+    "floor_plan": null,
     "reachable": false,
     "curbside_xy": [
-      241.65,
-      184.35
+      241.75,
+      184.85
     ],
-    "curbside_m": 16.5
+    "curbside_m": 16.4
   },
   {
     "building": "Wean Hall",
@@ -320,35 +268,25 @@
     "source": "osm",
     "entrance_osm_id": "node/3271253380",
     "door_xy": [
-      191.97,
-      238.58
+      191.98,
+      238.6
     ],
     "doorstep_xy": [
-      191.97,
-      238.58
+      191.98,
+      238.6
     ],
     "doorstep_m": 0.0,
     "delivery_xy": [
-      192.17,
-      239.31
+      192.18,
+      239.32
     ],
     "floor_tag": null,
-    "terrain_floor": 2,
-    "floor": "5",
-    "floor_index": 4,
-    "floor_source": "plan",
-    "building_floors": [
-      "1",
-      "2",
-      "3",
-      "4",
-      "5",
-      "6",
-      "7",
-      "8",
-      "9"
-    ],
-    "floor_plan": "Wean Hall",
+    "terrain_floor": 1,
+    "floor": "1",
+    "floor_index": 0,
+    "floor_source": "terrain",
+    "building_floors": null,
+    "floor_plan": null,
     "reachable": true
   },
   {
@@ -371,22 +309,40 @@
       227.57
     ],
     "floor_tag": "5",
-    "terrain_floor": 2,
+    "terrain_floor": 6,
     "floor": "5",
     "floor_index": 4,
     "floor_source": "osm",
-    "building_floors": [
-      "1",
-      "2",
-      "3",
-      "4",
-      "5",
-      "6",
-      "7",
-      "8",
-      "9"
+    "building_floors": null,
+    "floor_plan": null,
+    "reachable": true
+  },
+  {
+    "building": "Highmark Center",
+    "building_osm_id": "relation/22228892",
+    "entrance": "estimated",
+    "source": "estimated",
+    "entrance_osm_id": null,
+    "door_xy": [
+      552.17,
+      99.24
     ],
-    "floor_plan": "Wean Hall",
+    "doorstep_xy": [
+      549.27,
+      100.19
+    ],
+    "doorstep_m": 3.06,
+    "delivery_xy": [
+      551.46,
+      99.47
+    ],
+    "floor_tag": null,
+    "terrain_floor": 1,
+    "floor": "1",
+    "floor_index": 0,
+    "floor_source": "terrain",
+    "building_floors": null,
+    "floor_plan": null,
     "reachable": true
   },
   {
@@ -396,33 +352,25 @@
     "source": "osm",
     "entrance_osm_id": "node/9252324619",
     "door_xy": [
-      163.38,
-      148.45
+      162.09,
+      148.41
     ],
     "doorstep_xy": [
-      163.38,
-      148.45
+      162.09,
+      148.41
     ],
     "doorstep_m": 0.0,
     "delivery_xy": [
-      163.58,
-      149.17
+      162.29,
+      149.14
     ],
     "floor_tag": "A",
     "terrain_floor": 2,
     "floor": "A",
-    "floor_index": 2,
+    "floor_index": null,
     "floor_source": "osm",
-    "building_floors": [
-      "C",
-      "B",
-      "A",
-      "1",
-      "2",
-      "3",
-      "4"
-    ],
-    "floor_plan": "Baker-Porter Hall",
+    "building_floors": null,
+    "floor_plan": null,
     "reachable": true
   },
   {
@@ -432,39 +380,26 @@
     "source": "osm",
     "entrance_osm_id": "node/9255060570",
     "door_xy": [
-      146.23,
-      89.02
+      146.26,
+      89.13
     ],
     "doorstep_xy": [
-      146.23,
-      89.02
+      146.26,
+      89.13
     ],
     "doorstep_m": 0.0,
     "delivery_xy": [
-      145.99,
-      88.31
+      146.02,
+      88.42
     ],
     "floor_tag": null,
     "terrain_floor": 2,
-    "floor": "A",
-    "floor_index": 2,
-    "floor_source": "plan",
-    "building_floors": [
-      "C",
-      "B",
-      "A",
-      "1",
-      "2",
-      "3",
-      "4"
-    ],
-    "floor_plan": "Baker-Porter Hall",
-    "reachable": false,
-    "curbside_xy": [
-      143.75,
-      83.85
-    ],
-    "curbside_m": 4.9
+    "floor": "2",
+    "floor_index": 1,
+    "floor_source": "terrain",
+    "building_floors": null,
+    "floor_plan": null,
+    "reachable": true
   },
   {
     "building": "Scaife Hall",
@@ -487,18 +422,11 @@
     ],
     "floor_tag": null,
     "terrain_floor": 4,
-    "floor": "2",
+    "floor": "4",
     "floor_index": 3,
-    "floor_source": "plan",
-    "building_floors": [
-      "B",
-      "A",
-      "1",
-      "2",
-      "3",
-      "4"
-    ],
-    "floor_plan": "Scaife Hall",
+    "floor_source": "terrain",
+    "building_floors": null,
+    "floor_plan": null,
     "reachable": true
   },
   {
@@ -521,27 +449,16 @@
       155.29
     ],
     "floor_tag": null,
-    "terrain_floor": 3,
-    "floor": "C",
-    "floor_index": 3,
-    "floor_source": "plan",
-    "building_floors": [
-      "F",
-      "E",
-      "D",
-      "C",
-      "B",
-      "A",
-      "1",
-      "2",
-      "3",
-      "4"
-    ],
-    "floor_plan": "Hamerschlag Hall",
+    "terrain_floor": 2,
+    "floor": "2",
+    "floor_index": 1,
+    "floor_source": "terrain",
+    "building_floors": null,
+    "floor_plan": null,
     "reachable": false,
     "curbside_xy": [
-      79.85,
-      148.05
+      79.35,
+      148.45
     ],
     "curbside_m": 8.3
   },
@@ -566,28 +483,17 @@
     ],
     "floor_tag": null,
     "terrain_floor": 4,
-    "floor": "B",
-    "floor_index": 4,
-    "floor_source": "plan",
-    "building_floors": [
-      "F",
-      "E",
-      "D",
-      "C",
-      "B",
-      "A",
-      "1",
-      "2",
-      "3",
-      "4"
-    ],
-    "floor_plan": "Hamerschlag Hall",
+    "floor": "4",
+    "floor_index": 3,
+    "floor_source": "terrain",
+    "building_floors": null,
+    "floor_plan": null,
     "reachable": false,
     "curbside_xy": [
-      155.35,
-      173.35
+      155.25,
+      173.25
     ],
-    "curbside_m": 11.1
+    "curbside_m": 11.0
   },
   {
     "building": "Hamerschlag Hall",
@@ -611,21 +517,10 @@
     "floor_tag": "C",
     "terrain_floor": 3,
     "floor": "C",
-    "floor_index": 3,
+    "floor_index": null,
     "floor_source": "osm",
-    "building_floors": [
-      "F",
-      "E",
-      "D",
-      "C",
-      "B",
-      "A",
-      "1",
-      "2",
-      "3",
-      "4"
-    ],
-    "floor_plan": "Hamerschlag Hall",
+    "building_floors": null,
+    "floor_plan": null,
     "reachable": true
   },
   {
@@ -635,17 +530,17 @@
     "source": "osm",
     "entrance_osm_id": "node/303350140",
     "door_xy": [
-      248.57,
-      200.27
+      248.69,
+      200.68
     ],
     "doorstep_xy": [
-      248.57,
-      200.27
+      248.69,
+      200.68
     ],
     "doorstep_m": 0.0,
     "delivery_xy": [
-      248.39,
-      199.54
+      248.51,
+      199.96
     ],
     "floor_tag": "5",
     "terrain_floor": 6,
@@ -656,10 +551,10 @@
     "floor_plan": null,
     "reachable": false,
     "curbside_xy": [
-      241.65,
-      184.35
+      241.75,
+      184.85
     ],
-    "curbside_m": 16.5
+    "curbside_m": 16.4
   },
   {
     "building": "Unnamed building 3",
@@ -668,22 +563,22 @@
     "source": "osm",
     "entrance_osm_id": "node/3271253380",
     "door_xy": [
-      191.97,
-      238.58
+      191.98,
+      238.6
     ],
     "doorstep_xy": [
-      191.97,
-      238.58
+      191.98,
+      238.6
     ],
     "doorstep_m": 0.0,
     "delivery_xy": [
-      192.17,
-      239.31
+      192.18,
+      239.32
     ],
     "floor_tag": null,
-    "terrain_floor": 2,
-    "floor": "2",
-    "floor_index": 1,
+    "terrain_floor": 1,
+    "floor": "1",
+    "floor_index": 0,
     "floor_source": "terrain",
     "building_floors": null,
     "floor_plan": null,
@@ -709,7 +604,7 @@
       227.57
     ],
     "floor_tag": "5",
-    "terrain_floor": 2,
+    "terrain_floor": 6,
     "floor": "5",
     "floor_index": 4,
     "floor_source": "osm",
@@ -737,19 +632,12 @@
       323.6
     ],
     "floor_tag": null,
-    "terrain_floor": 5,
+    "terrain_floor": 3,
     "floor": "3",
-    "floor_index": 4,
-    "floor_source": "plan",
-    "building_floors": [
-      "B",
-      "A",
-      "1",
-      "2",
-      "3",
-      "4"
-    ],
-    "floor_plan": "Newell-Simon Hall",
+    "floor_index": 2,
+    "floor_source": "terrain",
+    "building_floors": null,
+    "floor_plan": null,
     "reachable": true
   },
   {
@@ -773,18 +661,11 @@
     ],
     "floor_tag": null,
     "terrain_floor": 1,
-    "floor": "A",
+    "floor": "1",
     "floor_index": 0,
-    "floor_source": "plan",
-    "building_floors": [
-      "A",
-      "1",
-      "2",
-      "3",
-      "4",
-      "5"
-    ],
-    "floor_plan": "Hunt Library",
+    "floor_source": "terrain",
+    "building_floors": null,
+    "floor_plan": null,
     "reachable": true
   },
   {
@@ -837,15 +718,10 @@
     "floor_tag": "1",
     "terrain_floor": 1,
     "floor": "1",
-    "floor_index": 1,
+    "floor_index": 0,
     "floor_source": "osm",
-    "building_floors": [
-      "LL",
-      "1",
-      "2",
-      "3"
-    ],
-    "floor_plan": "Cohon University Center",
+    "building_floors": null,
+    "floor_plan": null,
     "reachable": true
   },
   {
@@ -870,15 +746,10 @@
     "floor_tag": null,
     "terrain_floor": 1,
     "floor": "1",
-    "floor_index": 1,
-    "floor_source": "plan",
-    "building_floors": [
-      "LL",
-      "1",
-      "2",
-      "3"
-    ],
-    "floor_plan": "Cohon University Center",
+    "floor_index": 0,
+    "floor_source": "terrain",
+    "building_floors": null,
+    "floor_plan": null,
     "reachable": true
   },
   {
@@ -903,15 +774,10 @@
     "floor_tag": null,
     "terrain_floor": 1,
     "floor": "1",
-    "floor_index": 1,
-    "floor_source": "plan",
-    "building_floors": [
-      "LL",
-      "1",
-      "2",
-      "3"
-    ],
-    "floor_plan": "Cohon University Center",
+    "floor_index": 0,
+    "floor_source": "terrain",
+    "building_floors": null,
+    "floor_plan": null,
     "reachable": true
   },
   {
@@ -936,15 +802,10 @@
     "floor_tag": null,
     "terrain_floor": 1,
     "floor": "1",
-    "floor_index": 1,
-    "floor_source": "plan",
-    "building_floors": [
-      "LL",
-      "1",
-      "2",
-      "3"
-    ],
-    "floor_plan": "Cohon University Center",
+    "floor_index": 0,
+    "floor_source": "terrain",
+    "building_floors": null,
+    "floor_plan": null,
     "reachable": true
   },
   {
@@ -968,23 +829,17 @@
     ],
     "floor_tag": null,
     "terrain_floor": 2,
-    "floor": "1",
+    "floor": "2",
     "floor_index": 1,
-    "floor_source": "plan",
-    "building_floors": [
-      "A",
-      "1",
-      "2",
-      "3",
-      "4"
-    ],
-    "floor_plan": "Purnell Center for the Arts",
+    "floor_source": "terrain",
+    "building_floors": null,
+    "floor_plan": null,
     "reachable": false,
     "curbside_xy": [
-      380.35,
-      273.95
+      378.75,
+      273.05
     ],
-    "curbside_m": 22.6
+    "curbside_m": 21.2
   },
   {
     "building": "Doherty Hall",
@@ -1007,22 +862,11 @@
     ],
     "floor_tag": null,
     "terrain_floor": 6,
-    "floor": "A",
+    "floor": "6",
     "floor_index": 5,
-    "floor_source": "plan",
-    "building_floors": [
-      "F",
-      "E",
-      "D",
-      "C",
-      "B",
-      "A",
-      "1",
-      "2",
-      "3",
-      "4"
-    ],
-    "floor_plan": "Doherty Hall",
+    "floor_source": "terrain",
+    "building_floors": null,
+    "floor_plan": null,
     "reachable": true
   },
   {
@@ -1032,43 +876,31 @@
     "source": "osm",
     "entrance_osm_id": "node/303350140",
     "door_xy": [
-      248.57,
-      200.27
+      248.69,
+      200.68
     ],
     "doorstep_xy": [
-      248.57,
-      200.27
+      248.69,
+      200.68
     ],
     "doorstep_m": 0.0,
     "delivery_xy": [
-      248.39,
-      199.54
+      248.51,
+      199.96
     ],
-    "floor_tag": null,
+    "floor_tag": "5",
     "terrain_floor": 5,
-    "floor_note": "tag '5' is not a floor of this building; ignored",
-    "floor": "B",
+    "floor": "5",
     "floor_index": 4,
-    "floor_source": "plan",
-    "building_floors": [
-      "F",
-      "E",
-      "D",
-      "C",
-      "B",
-      "A",
-      "1",
-      "2",
-      "3",
-      "4"
-    ],
-    "floor_plan": "Doherty Hall",
+    "floor_source": "osm",
+    "building_floors": null,
+    "floor_plan": null,
     "reachable": false,
     "curbside_xy": [
-      241.65,
-      184.35
+      241.75,
+      184.85
     ],
-    "curbside_m": 16.5
+    "curbside_m": 16.4
   },
   {
     "building": "Doherty Hall",
@@ -1092,27 +924,16 @@
     "floor_tag": "A",
     "terrain_floor": 6,
     "floor": "A",
-    "floor_index": 5,
+    "floor_index": null,
     "floor_source": "osm",
-    "building_floors": [
-      "F",
-      "E",
-      "D",
-      "C",
-      "B",
-      "A",
-      "1",
-      "2",
-      "3",
-      "4"
-    ],
-    "floor_plan": "Doherty Hall",
+    "building_floors": null,
+    "floor_plan": null,
     "reachable": false,
     "curbside_xy": [
-      315.25,
-      172.45
+      314.95,
+      172.85
     ],
-    "curbside_m": 13.1
+    "curbside_m": 12.6
   },
   {
     "building": "Doherty Hall",
@@ -1136,21 +957,10 @@
     "floor_tag": "1",
     "terrain_floor": 7,
     "floor": "1",
-    "floor_index": 6,
+    "floor_index": 0,
     "floor_source": "osm",
-    "building_floors": [
-      "F",
-      "E",
-      "D",
-      "C",
-      "B",
-      "A",
-      "1",
-      "2",
-      "3",
-      "4"
-    ],
-    "floor_plan": "Doherty Hall",
+    "building_floors": null,
+    "floor_plan": null,
     "reachable": true
   },
   {
@@ -1174,28 +984,17 @@
     ],
     "floor_tag": null,
     "terrain_floor": 4,
-    "floor": "C",
+    "floor": "4",
     "floor_index": 3,
-    "floor_source": "plan",
-    "building_floors": [
-      "F",
-      "E",
-      "D",
-      "C",
-      "B",
-      "A",
-      "1",
-      "2",
-      "3",
-      "4"
-    ],
-    "floor_plan": "Doherty Hall",
+    "floor_source": "terrain",
+    "building_floors": null,
+    "floor_plan": null,
     "reachable": false,
     "curbside_xy": [
-      350.65,
-      183.35
+      350.85,
+      183.95
     ],
-    "curbside_m": 28.5
+    "curbside_m": 28.3
   },
   {
     "building": "Warner Hall",
@@ -1218,21 +1017,11 @@
     ],
     "floor_tag": null,
     "terrain_floor": 1,
-    "floor": "A",
+    "floor": "1",
     "floor_index": 0,
-    "floor_source": "plan",
-    "building_floors": [
-      "A",
-      "1",
-      "2",
-      "3",
-      "4",
-      "5",
-      "6",
-      "7",
-      "8"
-    ],
-    "floor_plan": "Warner Hall",
+    "floor_source": "terrain",
+    "building_floors": null,
+    "floor_plan": null,
     "reachable": true
   },
   {
@@ -1256,16 +1045,11 @@
     ],
     "floor_tag": null,
     "terrain_floor": 2,
-    "floor": "A",
+    "floor": "2",
     "floor_index": 1,
-    "floor_source": "plan",
-    "building_floors": [
-      "B",
-      "A",
-      "1",
-      "2"
-    ],
-    "floor_plan": "Cyert Hall",
+    "floor_source": "terrain",
+    "building_floors": null,
+    "floor_plan": null,
     "reachable": true
   },
   {
@@ -1288,17 +1072,12 @@
       417.47
     ],
     "floor_tag": null,
-    "terrain_floor": 3,
-    "floor": "1",
-    "floor_index": 2,
-    "floor_source": "plan",
-    "building_floors": [
-      "B",
-      "A",
-      "1",
-      "2"
-    ],
-    "floor_plan": "Cyert Hall",
+    "terrain_floor": 2,
+    "floor": "2",
+    "floor_index": 1,
+    "floor_source": "terrain",
+    "building_floors": null,
+    "floor_plan": null,
     "reachable": true
   },
   {
@@ -1321,18 +1100,12 @@
       187.97
     ],
     "floor_tag": null,
-    "terrain_floor": 3,
-    "floor": "2",
-    "floor_index": 2,
-    "floor_source": "plan",
-    "building_floors": [
-      "A",
-      "1",
-      "2",
-      "3",
-      "4"
-    ],
-    "floor_plan": "Roberts Engineering Hall",
+    "terrain_floor": 5,
+    "floor": "5",
+    "floor_index": 4,
+    "floor_source": "terrain",
+    "building_floors": null,
+    "floor_plan": null,
     "reachable": true
   },
   {
@@ -1357,18 +1130,10 @@
     "floor_tag": "1",
     "terrain_floor": 1,
     "floor": "1",
-    "floor_index": 3,
+    "floor_index": 0,
     "floor_source": "osm",
-    "building_floors": [
-      "C",
-      "B",
-      "A",
-      "1",
-      "2",
-      "3",
-      "4"
-    ],
-    "floor_plan": "Baker-Porter Hall",
+    "building_floors": null,
+    "floor_plan": null,
     "reachable": true
   },
   {
@@ -1393,18 +1158,10 @@
     "floor_tag": "1",
     "terrain_floor": 2,
     "floor": "1",
-    "floor_index": 3,
+    "floor_index": 0,
     "floor_source": "osm",
-    "building_floors": [
-      "C",
-      "B",
-      "A",
-      "1",
-      "2",
-      "3",
-      "4"
-    ],
-    "floor_plan": "Baker-Porter Hall",
+    "building_floors": null,
+    "floor_plan": null,
     "reachable": true
   },
   {
@@ -1428,19 +1185,11 @@
     ],
     "floor_tag": null,
     "terrain_floor": 2,
-    "floor": "1",
-    "floor_index": 3,
-    "floor_source": "plan",
-    "building_floors": [
-      "C",
-      "B",
-      "A",
-      "1",
-      "2",
-      "3",
-      "4"
-    ],
-    "floor_plan": "Baker-Porter Hall",
+    "floor": "2",
+    "floor_index": 1,
+    "floor_source": "terrain",
+    "building_floors": null,
+    "floor_plan": null,
     "reachable": true
   },
   {
@@ -1465,18 +1214,10 @@
     "floor_tag": "1",
     "terrain_floor": 2,
     "floor": "1",
-    "floor_index": 3,
+    "floor_index": 0,
     "floor_source": "osm",
-    "building_floors": [
-      "C",
-      "B",
-      "A",
-      "1",
-      "2",
-      "3",
-      "4"
-    ],
-    "floor_plan": "Baker-Porter Hall",
+    "building_floors": null,
+    "floor_plan": null,
     "reachable": true
   },
   {
@@ -1500,19 +1241,11 @@
     ],
     "floor_tag": null,
     "terrain_floor": 2,
-    "floor": "1",
-    "floor_index": 3,
-    "floor_source": "plan",
-    "building_floors": [
-      "C",
-      "B",
-      "A",
-      "1",
-      "2",
-      "3",
-      "4"
-    ],
-    "floor_plan": "Baker-Porter Hall",
+    "floor": "2",
+    "floor_index": 1,
+    "floor_source": "terrain",
+    "building_floors": null,
+    "floor_plan": null,
     "reachable": true
   },
   {
@@ -1535,16 +1268,12 @@
       273.84
     ],
     "floor_tag": null,
-    "terrain_floor": 2,
-    "floor": "2",
-    "floor_index": 1,
-    "floor_source": "plan",
-    "building_floors": [
-      "1",
-      "2",
-      "3"
-    ],
-    "floor_plan": "Facilities Management Services Building",
+    "terrain_floor": 3,
+    "floor": "3",
+    "floor_index": 2,
+    "floor_source": "terrain",
+    "building_floors": null,
+    "floor_plan": null,
     "reachable": true
   },
   {
@@ -1596,17 +1325,11 @@
     ],
     "floor_tag": null,
     "terrain_floor": 1,
-    "floor": "B",
+    "floor": "1",
     "floor_index": 0,
-    "floor_source": "plan",
-    "building_floors": [
-      "B",
-      "A",
-      "1",
-      "2",
-      "3"
-    ],
-    "floor_plan": "Hamburg Hall",
+    "floor_source": "terrain",
+    "building_floors": null,
+    "floor_plan": null,
     "reachable": true
   },
   {
@@ -1630,17 +1353,11 @@
     ],
     "floor_tag": null,
     "terrain_floor": 1,
-    "floor": "B",
+    "floor": "1",
     "floor_index": 0,
-    "floor_source": "plan",
-    "building_floors": [
-      "B",
-      "A",
-      "1",
-      "2",
-      "3"
-    ],
-    "floor_plan": "Hamburg Hall",
+    "floor_source": "terrain",
+    "building_floors": null,
+    "floor_plan": null,
     "reachable": true
   },
   {
@@ -1654,28 +1371,27 @@
       413.09
     ],
     "doorstep_xy": [
-      206.57,
-      413.09
+      206.23,
+      416.8
     ],
-    "doorstep_m": 0.0,
+    "doorstep_m": 3.73,
     "delivery_xy": [
       206.51,
       413.84
     ],
     "floor_tag": null,
     "terrain_floor": 2,
-    "floor": "A",
+    "floor": "2",
     "floor_index": 1,
-    "floor_source": "plan",
-    "building_floors": [
-      "B",
-      "A",
-      "1",
-      "2",
-      "3"
+    "floor_source": "terrain",
+    "building_floors": null,
+    "floor_plan": null,
+    "reachable": false,
+    "curbside_xy": [
+      208.65,
+      415.15
     ],
-    "floor_plan": "Hamburg Hall",
-    "reachable": true
+    "curbside_m": 2.5
   },
   {
     "building": "Hamburg Hall",
@@ -1698,17 +1414,11 @@
     ],
     "floor_tag": null,
     "terrain_floor": 1,
-    "floor": "B",
+    "floor": "1",
     "floor_index": 0,
-    "floor_source": "plan",
-    "building_floors": [
-      "B",
-      "A",
-      "1",
-      "2",
-      "3"
-    ],
-    "floor_plan": "Hamburg Hall",
+    "floor_source": "terrain",
+    "building_floors": null,
+    "floor_plan": null,
     "reachable": true
   },
   {
@@ -1734,13 +1444,9 @@
     "terrain_floor": 1,
     "floor": "1",
     "floor_index": 0,
-    "floor_source": "plan",
-    "building_floors": [
-      "1",
-      "2",
-      "3"
-    ],
-    "floor_plan": "Smith Hall",
+    "floor_source": "terrain",
+    "building_floors": null,
+    "floor_plan": null,
     "reachable": true
   },
   {
@@ -1764,17 +1470,11 @@
     ],
     "floor_tag": null,
     "terrain_floor": 2,
-    "floor": "1",
+    "floor": "2",
     "floor_index": 1,
-    "floor_source": "plan",
-    "building_floors": [
-      "A",
-      "1",
-      "2",
-      "3",
-      "4"
-    ],
-    "floor_plan": "College of Fine Arts",
+    "floor_source": "terrain",
+    "building_floors": null,
+    "floor_plan": null,
     "reachable": true
   },
   {
@@ -1788,27 +1488,21 @@
       140.16
     ],
     "doorstep_xy": [
-      444.41,
-      140.65
+      444.43,
+      140.72
     ],
-    "doorstep_m": 0.5,
+    "doorstep_m": 0.57,
     "delivery_xy": [
-      443.73,
-      140.67
+      443.76,
+      140.7
     ],
     "floor_tag": null,
     "terrain_floor": 1,
-    "floor": "A",
+    "floor": "1",
     "floor_index": 0,
-    "floor_source": "plan",
-    "building_floors": [
-      "A",
-      "1",
-      "2",
-      "3",
-      "4"
-    ],
-    "floor_plan": "College of Fine Arts",
+    "floor_source": "terrain",
+    "building_floors": null,
+    "floor_plan": null,
     "reachable": true
   },
   {
@@ -1832,16 +1526,11 @@
     ],
     "floor_tag": null,
     "terrain_floor": 1,
-    "floor": "A",
+    "floor": "1",
     "floor_index": 0,
-    "floor_source": "plan",
-    "building_floors": [
-      "A",
-      "1",
-      "2",
-      "3"
-    ],
-    "floor_plan": "Posner Hall",
+    "floor_source": "terrain",
+    "building_floors": null,
+    "floor_plan": null,
     "reachable": true
   },
   {
@@ -1865,19 +1554,11 @@
     ],
     "floor_tag": null,
     "terrain_floor": 3,
-    "floor": "A",
+    "floor": "3",
     "floor_index": 2,
-    "floor_source": "plan",
-    "building_floors": [
-      "C",
-      "B",
-      "A",
-      "1",
-      "2",
-      "3",
-      "4"
-    ],
-    "floor_plan": "Margaret Morrison Carnegie Hall",
+    "floor_source": "terrain",
+    "building_floors": null,
+    "floor_plan": null,
     "reachable": true
   },
   {
@@ -1901,19 +1582,11 @@
     ],
     "floor_tag": null,
     "terrain_floor": 3,
-    "floor": "A",
+    "floor": "3",
     "floor_index": 2,
-    "floor_source": "plan",
-    "building_floors": [
-      "C",
-      "B",
-      "A",
-      "1",
-      "2",
-      "3",
-      "4"
-    ],
-    "floor_plan": "Margaret Morrison Carnegie Hall",
+    "floor_source": "terrain",
+    "building_floors": null,
+    "floor_plan": null,
     "reachable": true
   },
   {
@@ -1937,19 +1610,11 @@
     ],
     "floor_tag": null,
     "terrain_floor": 3,
-    "floor": "A",
+    "floor": "3",
     "floor_index": 2,
-    "floor_source": "plan",
-    "building_floors": [
-      "C",
-      "B",
-      "A",
-      "1",
-      "2",
-      "3",
-      "4"
-    ],
-    "floor_plan": "Margaret Morrison Carnegie Hall",
+    "floor_source": "terrain",
+    "building_floors": null,
+    "floor_plan": null,
     "reachable": false,
     "curbside_xy": [
       545.75,
@@ -1968,35 +1633,27 @@
       154.75
     ],
     "doorstep_xy": [
-      595.26,
-      140.15
+      587.59,
+      171.99
     ],
-    "doorstep_m": 18.76,
+    "doorstep_m": 17.72,
     "delivery_xy": [
-      583.95,
-      154.17
+      583.66,
+      155.48
     ],
     "floor_tag": null,
     "terrain_floor": 1,
-    "floor": "C",
+    "floor": "1",
     "floor_index": 0,
-    "floor_source": "plan",
-    "building_floors": [
-      "C",
-      "B",
-      "A",
-      "1",
-      "2",
-      "3",
-      "4"
-    ],
-    "floor_plan": "Margaret Morrison Carnegie Hall",
+    "floor_source": "terrain",
+    "building_floors": null,
+    "floor_plan": null,
     "reachable": false,
     "curbside_xy": [
-      594.95,
-      132.15
+      595.05,
+      132.75
     ],
-    "curbside_m": 24.2
+    "curbside_m": 25.0
   },
   {
     "building": "West Wing",
@@ -2159,16 +1816,11 @@
     ],
     "floor_tag": null,
     "terrain_floor": 1,
-    "floor": "A",
+    "floor": "1",
     "floor_index": 0,
-    "floor_source": "plan",
-    "building_floors": [
-      "A",
-      "1",
-      "2",
-      "3"
-    ],
-    "floor_plan": "Alumni House",
+    "floor_source": "terrain",
+    "building_floors": null,
+    "floor_plan": null,
     "reachable": true
   },
   {
@@ -2178,17 +1830,17 @@
     "source": "estimated",
     "entrance_osm_id": null,
     "door_xy": [
-      477.74,
-      478.75
+      450.24,
+      466.06
     ],
     "doorstep_xy": [
-      482.61,
-      477.19
+      450.02,
+      465.58
     ],
-    "doorstep_m": 5.11,
+    "doorstep_m": 0.53,
     "delivery_xy": [
-      478.46,
-      478.52
+      449.49,
+      466.03
     ],
     "floor_tag": null,
     "terrain_floor": 1,
@@ -2624,10 +2276,10 @@
     "floor_plan": null,
     "reachable": false,
     "curbside_xy": [
-      594.45,
-      499.95
+      604.95,
+      498.65
     ],
-    "curbside_m": 25.5
+    "curbside_m": 25.1
   },
   {
     "building": "Alumni Hall",
@@ -2686,9 +2338,9 @@
     "reachable": false,
     "curbside_xy": [
       386.45,
-      504.05
+      504.15
     ],
-    "curbside_m": 17.1
+    "curbside_m": 17.0
   },
   {
     "building": "Morewood Gardens",
@@ -2718,10 +2370,10 @@
     "floor_plan": null,
     "reachable": false,
     "curbside_xy": [
-      441.25,
-      508.65
+      440.85,
+      508.85
     ],
-    "curbside_m": 20.0
+    "curbside_m": 19.6
   },
   {
     "building": "Tepper School of Business",
@@ -2747,20 +2399,10 @@
     "floor_tag_source": "user",
     "floor_note": "North door on the Forbes side: floor 2 (from someone who knows the building)",
     "floor": "2",
-    "floor_index": 4,
+    "floor_index": 1,
     "floor_source": "user",
-    "building_floors": [
-      "C",
-      "B",
-      "A",
-      "1",
-      "2",
-      "3",
-      "4",
-      "5",
-      "6"
-    ],
-    "floor_plan": "Tepper Quad",
+    "building_floors": null,
+    "floor_plan": null,
     "reachable": true
   },
   {
@@ -2784,21 +2426,11 @@
     ],
     "floor_tag": null,
     "terrain_floor": 4,
-    "floor": "2",
-    "floor_index": 4,
-    "floor_source": "plan",
-    "building_floors": [
-      "C",
-      "B",
-      "A",
-      "1",
-      "2",
-      "3",
-      "4",
-      "5",
-      "6"
-    ],
-    "floor_plan": "Tepper Quad",
+    "floor": "4",
+    "floor_index": 3,
+    "floor_source": "terrain",
+    "building_floors": null,
+    "floor_plan": null,
     "reachable": true
   },
   {
@@ -2822,21 +2454,11 @@
     ],
     "floor_tag": null,
     "terrain_floor": 4,
-    "floor": "2",
-    "floor_index": 4,
-    "floor_source": "plan",
-    "building_floors": [
-      "C",
-      "B",
-      "A",
-      "1",
-      "2",
-      "3",
-      "4",
-      "5",
-      "6"
-    ],
-    "floor_plan": "Tepper Quad",
+    "floor": "4",
+    "floor_index": 3,
+    "floor_source": "terrain",
+    "building_floors": null,
+    "floor_plan": null,
     "reachable": false,
     "curbside_xy": [
       285.45,
@@ -2864,28 +2486,18 @@
       546.18
     ],
     "floor_tag": null,
-    "terrain_floor": 3,
+    "terrain_floor": 2,
     "floor": "2",
-    "floor_index": 4,
-    "floor_source": "plan",
-    "building_floors": [
-      "C",
-      "B",
-      "A",
-      "1",
-      "2",
-      "3",
-      "4",
-      "5",
-      "6"
-    ],
-    "floor_plan": "Tepper Quad",
+    "floor_index": 1,
+    "floor_source": "terrain",
+    "building_floors": null,
+    "floor_plan": null,
     "reachable": false,
     "curbside_xy": [
-      269.65,
-      549.85
+      269.25,
+      550.35
     ],
-    "curbside_m": 11.8
+    "curbside_m": 11.5
   },
   {
     "building": "Tepper School of Business",
@@ -2911,20 +2523,10 @@
     "floor_tag_source": "user",
     "floor_note": "Floor 1 is on the west (left) side of the building",
     "floor": "1",
-    "floor_index": 3,
+    "floor_index": 0,
     "floor_source": "user",
-    "building_floors": [
-      "C",
-      "B",
-      "A",
-      "1",
-      "2",
-      "3",
-      "4",
-      "5",
-      "6"
-    ],
-    "floor_plan": "Tepper Quad",
+    "building_floors": null,
+    "floor_plan": null,
     "reachable": true
   },
   {
@@ -2948,18 +2550,11 @@
     ],
     "floor_tag": null,
     "terrain_floor": 3,
-    "floor": "2",
+    "floor": "3",
     "floor_index": 2,
-    "floor_source": "plan",
-    "building_floors": [
-      "A",
-      "1",
-      "2",
-      "3",
-      "4",
-      "5"
-    ],
-    "floor_plan": "TCS Hall",
+    "floor_source": "terrain",
+    "building_floors": null,
+    "floor_plan": null,
     "reachable": true
   },
   {
@@ -3010,19 +2605,12 @@
       133.07
     ],
     "floor_tag": "C",
-    "terrain_floor": 2,
+    "terrain_floor": 1,
     "floor": "C",
-    "floor_index": 1,
+    "floor_index": null,
     "floor_source": "osm",
-    "building_floors": [
-      "D",
-      "C",
-      "B",
-      "A",
-      "1",
-      "2"
-    ],
-    "floor_plan": "Ansys Hall",
+    "building_floors": null,
+    "floor_plan": null,
     "reachable": true
   },
   {
@@ -3074,49 +2662,11 @@
     ],
     "floor_tag": null,
     "terrain_floor": 1,
-    "floor": "A",
+    "floor": "1",
     "floor_index": 0,
-    "floor_source": "plan",
-    "building_floors": [
-      "A",
-      "1",
-      "2",
-      "3"
-    ],
-    "floor_plan": "Hall of the Arts",
-    "reachable": true
-  },
-  {
-    "building": "Highmark Center",
-    "building_osm_id": "way/1039908831",
-    "entrance": "estimated",
-    "source": "estimated",
-    "entrance_osm_id": null,
-    "door_xy": [
-      535.84,
-      30.44
-    ],
-    "doorstep_xy": [
-      527.63,
-      33.06
-    ],
-    "doorstep_m": 8.61,
-    "delivery_xy": [
-      535.12,
-      30.67
-    ],
-    "floor_tag": null,
-    "terrain_floor": 2,
-    "floor": "2",
-    "floor_index": 1,
-    "floor_source": "plan",
-    "building_floors": [
-      "1",
-      "2",
-      "3",
-      "4"
-    ],
-    "floor_plan": "Highmark Center for Health, Wellness & Athletics",
+    "floor_source": "terrain",
+    "building_floors": null,
+    "floor_plan": null,
     "reachable": true
   },
   {
@@ -3139,18 +2689,12 @@
       227.57
     ],
     "floor_tag": "5",
-    "terrain_floor": 5,
+    "terrain_floor": 8,
     "floor": "5",
-    "floor_index": 3,
+    "floor_index": 4,
     "floor_source": "osm",
-    "building_floors": [
-      "LL",
-      "3",
-      "4",
-      "5",
-      "6"
-    ],
-    "floor_plan": "Scott Hall",
+    "building_floors": null,
+    "floor_plan": null,
     "reachable": true
   },
   {
@@ -3173,9 +2717,9 @@
       379.12
     ],
     "floor_tag": null,
-    "terrain_floor": 2,
-    "floor": "2",
-    "floor_index": 1,
+    "terrain_floor": 1,
+    "floor": "1",
+    "floor_index": 0,
     "floor_source": "terrain",
     "building_floors": null,
     "floor_plan": null,
@@ -3204,19 +2748,9 @@
     "terrain_floor": 2,
     "floor": "2",
     "floor_index": 1,
-    "floor_source": "plan",
-    "building_floors": [
-      "1",
-      "2",
-      "3",
-      "4",
-      "5",
-      "6",
-      "7",
-      "8",
-      "9"
-    ],
-    "floor_plan": "Gates Hillman Centers",
+    "floor_source": "terrain",
+    "building_floors": null,
+    "floor_plan": null,
     "reachable": true
   },
   {
@@ -3242,19 +2776,9 @@
     "terrain_floor": 2,
     "floor": "2",
     "floor_index": 1,
-    "floor_source": "plan",
-    "building_floors": [
-      "1",
-      "2",
-      "3",
-      "4",
-      "5",
-      "6",
-      "7",
-      "8",
-      "9"
-    ],
-    "floor_plan": "Gates Hillman Centers",
+    "floor_source": "terrain",
+    "building_floors": null,
+    "floor_plan": null,
     "reachable": true
   }
 ]

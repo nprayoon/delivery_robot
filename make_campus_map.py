@@ -26,6 +26,9 @@ import cv2
 import geopandas as gpd
 import numpy as np
 import osmnx as ox
+ox.settings.log_console = True
+ox.settings.use_cache = True
+
 from PIL import Image, ImageDraw
 from shapely.geometry import LineString, MultiLineString, MultiPolygon, Point, Polygon, box
 from shapely.ops import linemerge, nearest_points, unary_union
@@ -788,7 +791,7 @@ def main():
     parser.add_argument('--width-m', type=float, default=605.0, help='east-west extent')
     parser.add_argument('--height-m', type=float, default=570.0, help='north-south extent')
     parser.add_argument('--res', type=float, default=0.1, help='meters per cell')
-    parser.add_argument('--sidewalk-m', type=float, default=3.0, help='drawn path width')
+    parser.add_argument('--sidewalk-m', type=float, default=4.0, help='drawn path width')
     parser.add_argument('--elevation-res', type=float, default=1.0,
                         help='meters per elevation sample (3DEP has 1 m data here)')
     parser.add_argument('--out', type=Path, default=HERE / 'maps' / 'cmu_campus.png')
