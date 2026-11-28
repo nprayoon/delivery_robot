@@ -191,6 +191,7 @@ def save_animation(result, rgb, cell, out, window_m=50.0, fps=6):
     import matplotlib.pyplot as plt
     from matplotlib.animation import FuncAnimation, PillowWriter
     from matplotlib.patches import Circle
+    from matplotlib.transforms import Affine2D
 
     H, W = rgb.shape[:2]
     half = int(window_m / 2 / cell) + 2
@@ -200,9 +201,24 @@ def save_animation(result, rgb, cell, out, window_m=50.0, fps=6):
     trail_line, = ax.plot([], [], color='#E8833A', lw=2.5)
     plan_line, = ax.plot([], [], color='#2F6FB0', lw=1.5, ls='--')
     # Robot and people drawn at their true size (circles in meters)
-    robot = Circle((0, 0), ROBOT_RADIUS, color='#E8833A', ec='white', lw=1, zorder=5)
+    # robot = Circle((0, 0), ROBOT_RADIUS, color='#E8833A', ec='white', lw=1, zorder=5)
+    robot_img = plt.imread(HERE / "assets" / "robot.png")
+    robot_size = 2.5
+    robot = ax.imshow(
+        robot_img,
+        extent=[
+            -robot_size / 2,
+            robot_size / 2,
+            -robot_size / 2,
+            robot_size / 2
+        ],
+        origin="upper",
+        zorder=5
+    )
+
+
     sensor = Circle((0, 0), SENSOR_RANGE, fill=False, ec='#E8833A', ls=':', lw=1)
-    ax.add_patch(robot)
+    # ax.add_patch(robot)
     ax.add_patch(sensor)
     people = [Circle((0, 0), PED_RADIUS, lw=0.8, zorder=4) for _ in result['frames'][0]['peds']]
     for p in people:
@@ -229,8 +245,20 @@ def save_animation(result, rgb, cell, out, window_m=50.0, fps=6):
         n = int(round(f['t'] / DT))
         trail_line.set_data(trail[:n + 1, 0], trail[:n + 1, 1])
         plan_line.set_data(f['path_ahead'][:, 0], f['path_ahead'][:, 1])
-        robot.center = (x, y)
+        # robot.center = (x, y)
+        # sensor.center = (x, y)
+        theta = np.arctan2(f['heading'][1], f['heading'][0])
+        transform = (
+            Affine2D()
+            .rotate(theta)
+            .translate(x, y)
+            + ax.transData
+        )
+
+        robot.set_transform(transform)
+
         sensor.center = (x, y)
+
         for p, xy, seen in zip(people, f['peds'], f['seen']):
             p.center = tuple(xy)
             p.set_facecolor('#14213D' if seen else '#8A94A6')
@@ -250,6 +278,7 @@ def save_map_animation(result, rgb, cell, start, goal, out, fps=6, shrink=3):
     import matplotlib.pyplot as plt
     from matplotlib.animation import FuncAnimation, PillowWriter
     from matplotlib.patches import Circle
+    from matplotlib.transforms import Affine2D
 
     small = rgb[::shrink, ::shrink]          # the whole map, drawn once per frame
     H, W = rgb.shape[:2]
@@ -267,7 +296,21 @@ def save_map_animation(result, rgb, cell, start, goal, out, fps=6, shrink=3):
     # Small bright points: at whole-map scale a real-size person is under a pixel
     peds_seen = ax.scatter([], [], s=7, c='#FFD23F', linewidths=0, zorder=5)
     peds_far = ax.scatter([], [], s=5, c='#4CC9F0', linewidths=0, zorder=4)
-    robot = ax.scatter([], [], s=90, c='#E8833A', edgecolors='white', linewidths=1.5, zorder=7)
+    # robot = ax.scatter([], [], s=90, c='#E8833A', edgecolors='white', linewidths=1.5, zorder=7)
+    
+    robot_img = plt.imread(HERE / "assets" / "robot.png")
+    robot_size = 15.0
+    robot = ax.imshow(
+        robot_img,
+        extent=[
+            -robot_size / 2,
+            robot_size / 2,
+            -robot_size / 2,
+            robot_size / 2
+        ],
+        origin="upper",
+        zorder=7
+    )
     title = ax.set_title('', fontsize=10)
     ax.set_xlim(0, W_m)
     ax.set_ylim(0, H_m)
@@ -284,7 +327,22 @@ def save_map_animation(result, rgb, cell, start, goal, out, fps=6, shrink=3):
         n = int(round(f['t'] / DT))
         trail_line.set_data(trail[:n + 1, 0], trail[:n + 1, 1])
         route_line.set_data(f['path_ahead'][:, 0], f['path_ahead'][:, 1])
-        robot.set_offsets([f['pos']])
+        # robot.set_offsets([f['pos']])
+        x, y = f['pos']
+        theta = np.arctan2(
+            f['heading'][1],
+            f['heading'][0]
+        )
+
+        transform = (
+            Affine2D()
+            .rotate(theta)
+            .translate(x, y)
+            + ax.transData
+        )
+
+        robot.set_transform(transform)
+
         sensor.center = tuple(f['pos'])
         peds_seen.set_offsets(f['peds'][f['seen']] if f['seen'].any() else np.empty((0, 2)))
         peds_far.set_offsets(f['peds'][~f['seen']] if (~f['seen']).any() else np.empty((0, 2)))
