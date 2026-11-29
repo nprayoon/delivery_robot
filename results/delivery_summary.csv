@@ -1,0 +1,2 @@
+Timestamp,Pickup,Drop-off,Pedestrians,Moving Pedestrians,Success,Delivery Time (s),Planned Distance (m),Actual Distance (m),Path Efficiency (%),Collision Attempts,Near Misses,Minimum Clearance (m),Stopped Time (s),Successful Replans,Failed Replans,Final Error (m),Entrance Error (m)
+20261129_125355,Cohon University Center,Warner Hall,20,False,False,52.62300000000004,151.22783540618025,20.441394620542884,,0,0,5.9921687573068345,0.087,0,0,103.96294155161577,104.4775180149885

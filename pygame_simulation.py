@@ -10,6 +10,11 @@ from controller import PurePursuit
 from pedestrians import Crowd, PED_RADIUS
 from local_planner import LocalPlanner, PED_BUFFER
 
+import csv
+import matplotlib.pyplot as plt
+from datetime import datetime
+
+
 HERE = Path(__file__).resolve().parent
 
 pygame.init()
@@ -335,7 +340,125 @@ def draw_route(surface, cam_x, cam_y, cam_zoom):
             6
         )
 
+def print_performance_summary():
+    efficiency = initial_route_length / distance_traveled * 100 if delivery_completed and distance_traveled > 0 else None
+    final_error = np.linalg.norm(robot.pos - destination)
+    entrance_error = np.linalg.norm(robot.pos - goal["delivery_xy"])
+
+    print("\n========== DELIVERY PERFORMANCE ==========")
+    print(f"Pickup: {start['building']}")
+    print(f"Drop-off: {goal['building']}")
+    print(f"Delivery successful: {delivery_completed}")
+    print(f"Trial duration: {delivery_time:.2f} s")
+    print(f"Initial planned distance: {initial_route_length:.2f} m")
+    print(f"Actual distance traveled: {distance_traveled:.2f} m")
+    
+    if efficiency is not None:
+        print(f"Path efficiency: {efficiency:.2f}%")
+    else:
+        print("Path efficiency: N/A")
+
+
+    print(f"Collision attempts: {collision_attempts}")
+    print(f"Near misses: {near_misses}")
+
+    if np.isfinite(min_pedestrian_clearance):
+        print(f"Minimum pedestrian clearance: {min_pedestrian_clearance:.3f} m")
+    else:
+        print("Minimum pedestrian clearance: N/A")
+
+    print(f"Stopped time: {stopped_time:.2f} s")
+    print(f"Successful replans: {replan_count}")
+    print(f"Failed replans: {replan_failures}")
+    print(f"Final position error: {final_error:.3f} m")
+    print(f"Building entrance error: {entrance_error:.3f} m")
+    print("==========================================\n")
+
+def save_performance_results():
+    global results_saved
+    
+    if results_saved:
+        return
+    
+    output_dir = HERE / "results"
+    output_dir.mkdir(exist_ok=True)
+
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+
+    # Save simulation history
+    csv_path = output_dir / f"delivery_{timestamp}.csv"
+
+    with open(csv_path, "w", newline="") as file:
+        writer = csv.writer(file)
+        writer.writerow(["Time (s)", "Distance Traveled (m)", "Speed (m/s)", "Remaining Distance (m)"])
+        writer.writerows(zip(time_history, distance_history, speed_history, remaining_distance_history))
+
+    # Generate performance graphs
+    fig, axes = plt.subplots(3, 1, figsize=(10, 10))
+
+    axes[0].plot(time_history, remaining_distance_history, color="royalblue")
+    axes[0].set_title("Remaining Distance vs. Time")
+    axes[0].set_ylabel("Remaining Distance (m)")
+
+    axes[1].plot(time_history, speed_history, color="darkorange")
+    axes[1].set_title("Robot Speed vs. Time")
+    axes[1].set_ylabel("Speed (m/s)")
+
+    axes[2].plot(time_history, distance_history, color="seagreen")
+    axes[2].set_title("Distance Traveled vs. Time")
+    axes[2].set_ylabel("Distance Traveled (m)")
+
+    for ax in axes:
+        ax.set_xlabel("Time (s)")
+        ax.grid(True, alpha=0.3)
+
+    fig.suptitle(f"{start['building']} to {goal['building']}", fontsize=14)
+    fig.tight_layout()
+
+    graph_path = output_dir / f"delivery_{timestamp}.png"
+    fig.savefig(graph_path, dpi=200)
+    plt.close(fig)
+
+    print("Performance data saved:", csv_path)
+    print("Performance graphs saved:", graph_path)
+
+    # Save overall delivery performance
+    summary_path = output_dir / "delivery_summary.csv"
+    write_header = not summary_path.exists()
+
+    efficiency = initial_route_length / distance_traveled * 100 if delivery_completed and distance_traveled > 0 else None
+    final_error = np.linalg.norm(robot.pos - destination)
+    entrance_error = np.linalg.norm(robot.pos - goal["delivery_xy"])
+    min_clearance = min_pedestrian_clearance if np.isfinite(min_pedestrian_clearance) else None
+
+    with open(summary_path, "a", newline="") as file:
+        writer = csv.writer(file)
+
+        if write_header:
+            writer.writerow([
+                "Timestamp", "Pickup", "Drop-off", "Pedestrians",
+                "Moving Pedestrians", "Success", "Delivery Time (s)",
+                "Planned Distance (m)", "Actual Distance (m)",
+                "Path Efficiency (%)", "Collision Attempts", "Near Misses",
+                "Minimum Clearance (m)", "Stopped Time (s)",
+                "Successful Replans", "Failed Replans",
+                "Final Error (m)", "Entrance Error (m)"
+            ])
+
+        writer.writerow([
+            timestamp, start["building"], goal["building"], len(crowd),
+            moving_pedestrians, delivery_completed, delivery_time,
+            initial_route_length, distance_traveled,
+            efficiency, collision_attempts, near_misses,
+            min_clearance, stopped_time,
+            replan_count, replan_failures,
+            final_error, entrance_error
+        ])
+    results_saved = True
+    print("Performance summary saved:", summary_path)
+
 def start_delivery(pickup, dropoff):
+    global paused
     global route, route_length, robot, controller, crowd
     global start, goal, destination, autonomous
     global elapsed_time, distance_traveled, robot_status
@@ -345,6 +468,12 @@ def start_delivery(pickup, dropoff):
     global x, y, theta, v, omega, blocked
     global NUM_PEDESTRIANS
     global pedestrian_blocked, static_blocked
+    global initial_route_length, collision_attempts, near_misses
+    global min_pedestrian_clearance, stopped_time
+    global previous_blocked, previous_near_miss
+    global delivery_completed, delivery_time
+    global time_history, distance_history, speed_history, remaining_distance_history
+    global results_saved
 
     if pickup == dropoff:
         print("Pickup and drop-off must be different buildings.")
@@ -411,6 +540,25 @@ def start_delivery(pickup, dropoff):
     replan_count = 0
     replan_failures = 0
 
+    # Reset performance evaluation
+    initial_route_length = route_length
+    collision_attempts = 0
+    near_misses = 0
+    min_pedestrian_clearance = np.inf
+    stopped_time = 0.0
+
+    previous_blocked = False
+    previous_near_miss = False
+
+    delivery_completed = False
+    delivery_time = None
+    results_saved = False
+
+    time_history = []
+    distance_history = []
+    speed_history = []
+    remaining_distance_history = []
+
     # Reset motion commands
     cached_v_cmd = 0.0
     cached_omega_cmd = 0.0
@@ -421,6 +569,7 @@ def start_delivery(pickup, dropoff):
     static_blocked = False
 
     autonomous = True
+    paused = False
     robot_status = "Autonomous"
 
 
@@ -428,6 +577,7 @@ def start_delivery(pickup, dropoff):
     print("Route length:", round(route_length, 2), "meters")
 
     return True
+paused = False
 
 def replan_route(robot, obstacles):
     obstacle_radius = ROBOT_RADIUS + PED_RADIUS + PED_BUFFER
@@ -682,6 +832,7 @@ def draw_delivery_controls():
 
     # Delivery buttons
     draw_button(start_button, "Start Delivery")
+    draw_button(pause_button, "Resume" if paused else "Pause")
     draw_button(reset_button, "Reset")
 
 def dropdown_rect():
@@ -989,6 +1140,25 @@ elapsed_time = 0.0
 distance_traveled = 0.0
 robot_status = "Idle"
 
+# Performance evaluation
+initial_route_length = route_length
+collision_attempts = 0
+near_misses = 0
+min_pedestrian_clearance = np.inf
+stopped_time = 0.0
+
+previous_blocked = False
+previous_near_miss = False
+
+delivery_completed = False
+delivery_time = None
+results_saved = False
+
+time_history = []
+distance_history = []
+speed_history = []
+remaining_distance_history = []
+
 print("Starting building:", start["building"])
 print("Robot position:", x, y)
 
@@ -1044,20 +1214,23 @@ plus_button = pygame.Rect(
 # Delivery control layout
 DELIVERY_Y = INFO_Y + 240
 DROPDOWN_HEIGHT = 30
-BUTTON_WIDTH = (INFO_WIDTH - 10) // 2
+
 
 pickup_rect = pygame.Rect(INFO_X, DELIVERY_Y + 25, INFO_WIDTH, DROPDOWN_HEIGHT)
 dropoff_rect = pygame.Rect(INFO_X, DELIVERY_Y + 80, INFO_WIDTH, DROPDOWN_HEIGHT)
 
+BUTTON_WIDTH = (INFO_WIDTH - 20) // 3
+
 start_button = pygame.Rect(INFO_X, DELIVERY_Y + 125, BUTTON_WIDTH, 35)
-reset_button = pygame.Rect(INFO_X + BUTTON_WIDTH + 10, DELIVERY_Y + 125, BUTTON_WIDTH, 35)
+pause_button = pygame.Rect(INFO_X + BUTTON_WIDTH + 10, DELIVERY_Y + 125, BUTTON_WIDTH, 35)
+reset_button = pygame.Rect(INFO_X + 2 * (BUTTON_WIDTH + 10), DELIVERY_Y + 125, BUTTON_WIDTH, 35)
 
 # Main simulation loop
 running = True
 
 while running:
     dt = clock.tick(60) / 1000.0
-    elapsed_time += dt
+    
 
     for event in pygame.event.get():
 
@@ -1116,6 +1289,11 @@ while running:
                     start_delivery(selected_pickup, selected_dropoff)
                     continue
 
+                # Pause or resume simulation
+                if pause_button.collidepoint(event.pos):
+                    paused = not paused
+                    continue
+                    
                 # Reset current delivery
                 if reset_button.collidepoint(event.pos):
                     selected_pickup = start["building"]
@@ -1204,6 +1382,9 @@ while running:
 
         # Keyboard camera controls
         elif event.type == pygame.KEYDOWN:
+            # Pause or resume simulation
+            if event.key == pygame.K_TAB:
+                paused = not paused
 
             # Exit fullscreen
             if event.key == pygame.K_ESCAPE:
@@ -1240,205 +1421,269 @@ while running:
                 camera_y = MAP_HEIGHT_M / 2
                 follow_robot = False
 
+            # End delivery and save results
+            if event.key == pygame.K_e:
+                if not results_saved and len(time_history) > 0:
+                    paused = True
+                    delivery_time = elapsed_time
 
-    # Robot motion commands
-    if autonomous:
-        local_plan_timer += dt
+                    print_performance_summary()
+                    save_performance_results()
 
-        # Reference commands from Pure Pursuit
-        v_ref, omega_ref = controller.control(robot)
+    if not paused and not results_saved:
+        motion_dt = min(dt, 0.05)
+        elapsed_time += dt
 
-        if controller.arrived or v_ref == 0.0:
-            local_planner.trajectories = []
-            local_planner.best_trajectory = None
+        # Robot motion commands
+        if autonomous:
+            local_plan_timer += motion_dt
 
-            cached_v_cmd = v_ref
-            cached_omega_cmd = omega_ref
-            local_plan_timer = LOCAL_PLAN_INTERVAL
+            # Reference commands from Pure Pursuit
+            v_ref, omega_ref = controller.control(robot)
 
-        elif local_plan_timer >= LOCAL_PLAN_INTERVAL:
-            local_plan_timer = 0.0
+            if controller.arrived or v_ref == 0.0:
+                local_planner.trajectories = []
+                local_planner.best_trajectory = None
+
+                cached_v_cmd = v_ref
+                cached_omega_cmd = omega_ref
+                local_plan_timer = LOCAL_PLAN_INTERVAL
+
+            elif local_plan_timer >= LOCAL_PLAN_INTERVAL:
+                local_plan_timer = 0.0
+
+                # Detect nearby pedestrians
+                distances = np.linalg.norm(crowd.pos - robot.pos, axis=1)
+                detected = distances <= 8.0
+
+                # Select local planning target
+                nearest = np.argmin(np.linalg.norm(route - robot.pos, axis=1))
+                target_distance = min(controller.arc[nearest] + 3.0, controller.arc[-1])
+
+                local_target = np.array([
+                    np.interp(target_distance, controller.arc, route[:, 0]),
+                    np.interp(target_distance, controller.arc, route[:, 1])
+                ])
+
+                cached_v_cmd, cached_omega_cmd = local_planner.control(
+                    robot, local_target, v_ref, omega_ref,
+                    crowd.pos[detected], crowd.vel[detected]
+                )
+
+            v_cmd = cached_v_cmd
+            omega_cmd = cached_omega_cmd
+
+        else:
+
+            keys = pygame.key.get_pressed()
+
+            v_cmd = 0.0
+            omega_cmd = 0.0
+
+            if keys[pygame.K_UP]:
+                v_cmd = V_MAX
+
+            if keys[pygame.K_DOWN]:
+                v_cmd = -V_MAX
+
+            if keys[pygame.K_LEFT]:
+                omega_cmd = OMEGA_MAX
+
+            if keys[pygame.K_RIGHT]:
+                omega_cmd = -OMEGA_MAX
+
+        
+        # Store previous robot state
+        previous_pos = robot.pos
+        previous_theta = robot.theta
+
+        
+
+        # Store previous pedestrian positions and progress
+        previous_ped_positions = crowd.pos.copy()
+        previous_ped_along = crowd.along.copy()
+        previous_ped_paths = crowd.paths.copy()
+
+        # Temporarily pause selected pedestrian
+        if selected_pedestrian is not None:
+            saved_speed = crowd.speed[selected_pedestrian]
+            crowd.speed[selected_pedestrian] = 0.0
+            crowd.vel[selected_pedestrian] = 0.0
+
+        # Update pedestrian movement
+        if motion_dt > 0:
+            crowd.step(motion_dt)
+
+        # Restore selected pedestrian's walking speed
+        if selected_pedestrian is not None:
+            crowd.speed[selected_pedestrian] = saved_speed
+
+        # Prevent pedestrians from walking into the robot
+        distances = np.linalg.norm(crowd.pos - robot.pos, axis=1)
+        ped_blocked = distances <= ROBOT_RADIUS + PED_RADIUS
+        crowd.pos[ped_blocked] = previous_ped_positions[ped_blocked]
+        crowd.vel[ped_blocked] = 0.0
+        crowd.along[ped_blocked] = previous_ped_along[ped_blocked]
+        for i in np.flatnonzero(ped_blocked):
+            crowd.paths[i] = previous_ped_paths[i]
+
+        # Update robot motion model
+        robot.step(v_cmd, omega_cmd, motion_dt)
+
+        # Check static obstacle collision
+        static_blocked = collision_checker.is_collision(
+            robot.x,
+            robot.y
+        )
+
+        # Check pedestrian collision
+        pedestrian_blocked = collision_checker.is_pedestrian_collision(
+            robot.x,
+            robot.y,
+            crowd.pos
+        )
+
+        blocked = static_blocked or pedestrian_blocked
+
+        # Reject movement if collision occurs
+        if blocked:
+
+            robot.x = previous_pos[0]
+            robot.y = previous_pos[1]
+            robot.theta = previous_theta
+
+            robot.v = 0.0
+            robot.omega = 0.0
+
+        # Retrieve updated robot state
+        x, y = robot.pos
+        theta = robot.theta
+        v = robot.v
+        omega = robot.omega
+
+
+
+        # Track distance traveled
+        distance_traveled += np.linalg.norm(robot.pos - previous_pos)
+
+        # Record performance metrics
+        if not delivery_completed:
+
+            # Count distinct collision attempts
+            if blocked and not previous_blocked:
+                collision_attempts += 1
+
+            previous_blocked = blocked
+
+            # Measure pedestrian clearance
+            if len(crowd) > 0:
+                distances = np.linalg.norm(crowd.pos - robot.pos, axis=1)
+                clearance = np.min(distances) - ROBOT_RADIUS - PED_RADIUS
+
+                min_pedestrian_clearance = min(min_pedestrian_clearance, clearance)
+
+                # Count distinct near-miss episodes
+                near_miss = 0.0 < clearance <= 0.2
+
+                if near_miss and not previous_near_miss:
+                    near_misses += 1
+
+                previous_near_miss = near_miss
+            else:
+                previous_near_miss = False
+
+            # Track stopped time
+            if abs(robot.v) < 0.05:
+                stopped_time += motion_dt
+
+            # Calculate remaining route distance
+            nearest = np.argmin(np.linalg.norm(route - robot.pos, axis=1))
+            remaining_distance = controller.arc[-1] - controller.arc[nearest]
+            remaining_distance += np.linalg.norm(route[nearest] - robot.pos)
+
+            # Record history for evaluation graphs
+            time_history.append(elapsed_time)
+            distance_history.append(distance_traveled)
+            speed_history.append(abs(robot.v))
+            remaining_distance_history.append(remaining_distance)
+
+            # Record successful delivery
+            if autonomous and controller.arrived:
+                delivery_completed = True
+                delivery_time = elapsed_time
+                print_performance_summary()
+                save_performance_results()
+
+        # Detect if the robot is stuck
+        if autonomous and not controller.arrived:
+            if abs(robot.v) < 0.05:
+                stuck_time += motion_dt
+            else:
+                stuck_time = 0.0
+        else:
+            stuck_time = 0.0
+
+        # Replan when the robot is stuck
+        if stuck_time >= STUCK_TIMEOUT and elapsed_time - last_replan_time >= REPLAN_INTERVAL:
+            last_replan_time = elapsed_time
 
             # Detect nearby pedestrians
             distances = np.linalg.norm(crowd.pos - robot.pos, axis=1)
             detected = distances <= 8.0
+            obstacles = crowd.pos[detected]
 
-            # Select local planning target
-            nearest = np.argmin(np.linalg.norm(route - robot.pos, axis=1))
-            target_distance = min(controller.arc[nearest] + 3.0, controller.arc[-1])
+            print("Robot stuck. Replanning route...")
 
-            local_target = np.array([
-                np.interp(target_distance, controller.arc, route[:, 0]),
-                np.interp(target_distance, controller.arc, route[:, 1])
-            ])
+            new_route = replan_route(robot, obstacles)
 
-            cached_v_cmd, cached_omega_cmd = local_planner.control(
-                robot, local_target, v_ref, omega_ref,
-                crowd.pos[detected], crowd.vel[detected]
-            )
+            if new_route is not None:
+                route = new_route
+                controller = PurePursuit(route)
 
-        v_cmd = cached_v_cmd
-        omega_cmd = cached_omega_cmd
+                local_plan_timer = LOCAL_PLAN_INTERVAL
+                cached_v_cmd = 0.0
+                cached_omega_cmd = 0.0
 
-    else:
+                local_planner.trajectories = []
+                local_planner.best_trajectory = None
 
-        keys = pygame.key.get_pressed()
+                replan_count += 1
+                print("Replanning successful:", replan_count)
 
-        v_cmd = 0.0
-        omega_cmd = 0.0
+            else:
+                replan_failures += 1
+                print("Replanning failed:", replan_failures)
 
-        if keys[pygame.K_UP]:
-            v_cmd = V_MAX
-
-        if keys[pygame.K_DOWN]:
-            v_cmd = -V_MAX
-
-        if keys[pygame.K_LEFT]:
-            omega_cmd = OMEGA_MAX
-
-        if keys[pygame.K_RIGHT]:
-            omega_cmd = -OMEGA_MAX
-
-    
-    # Store previous robot state
-    previous_pos = robot.pos
-    previous_theta = robot.theta
-
-    # Limit large simulation time steps
-    motion_dt = min(dt, 0.05)
-
-    # Store previous pedestrian positions and progress
-    previous_ped_positions = crowd.pos.copy()
-    previous_ped_along = crowd.along.copy()
-    previous_ped_paths = crowd.paths.copy()
-
-    # Temporarily pause selected pedestrian
-    if selected_pedestrian is not None:
-        saved_speed = crowd.speed[selected_pedestrian]
-        crowd.speed[selected_pedestrian] = 0.0
-        crowd.vel[selected_pedestrian] = 0.0
-
-    # Update pedestrian movement
-    if motion_dt > 0:
-        crowd.step(motion_dt)
-
-    # Restore selected pedestrian's walking speed
-    if selected_pedestrian is not None:
-        crowd.speed[selected_pedestrian] = saved_speed
-
-    # Prevent pedestrians from walking into the robot
-    distances = np.linalg.norm(crowd.pos - robot.pos, axis=1)
-    ped_blocked = distances <= ROBOT_RADIUS + PED_RADIUS
-    crowd.pos[ped_blocked] = previous_ped_positions[ped_blocked]
-    crowd.vel[ped_blocked] = 0.0
-    crowd.along[ped_blocked] = previous_ped_along[ped_blocked]
-    for i in np.flatnonzero(ped_blocked):
-        crowd.paths[i] = previous_ped_paths[i]
-
-    # Update robot motion model
-    robot.step(v_cmd, omega_cmd, motion_dt)
-
-    # Check static obstacle collision
-    static_blocked = collision_checker.is_collision(
-        robot.x,
-        robot.y
-    )
-
-    # Check pedestrian collision
-    pedestrian_blocked = collision_checker.is_pedestrian_collision(
-        robot.x,
-        robot.y,
-        crowd.pos
-    )
-
-    blocked = static_blocked or pedestrian_blocked
-
-    # Reject movement if collision occurs
-    if blocked:
-
-        robot.x = previous_pos[0]
-        robot.y = previous_pos[1]
-        robot.theta = previous_theta
-
-        robot.v = 0.0
-        robot.omega = 0.0
-
-    # Retrieve updated robot state
-    x, y = robot.pos
-    theta = robot.theta
-    v = robot.v
-    omega = robot.omega
-
-
-
-    # Track distance traveled
-    distance_traveled += np.linalg.norm(robot.pos - previous_pos)
-
-    # Detect if the robot is stuck
-    if autonomous and not controller.arrived:
-        if abs(robot.v) < 0.05:
-            stuck_time += motion_dt
-        else:
             stuck_time = 0.0
-    else:
-        stuck_time = 0.0
 
-    # Replan when the robot is stuck
-    if stuck_time >= STUCK_TIMEOUT and elapsed_time - last_replan_time >= REPLAN_INTERVAL:
-        last_replan_time = elapsed_time
 
-        # Detect nearby pedestrians
-        distances = np.linalg.norm(crowd.pos - robot.pos, axis=1)
-        detected = distances <= 8.0
-        obstacles = crowd.pos[detected]
 
-        print("Robot stuck. Replanning route...")
 
-        new_route = replan_route(robot, obstacles)
-
-        if new_route is not None:
-            route = new_route
-            controller = PurePursuit(route)
-
-            local_plan_timer = LOCAL_PLAN_INTERVAL
-            cached_v_cmd = 0.0
-            cached_omega_cmd = 0.0
-
-            local_planner.trajectories = []
-            local_planner.best_trajectory = None
-
-            replan_count += 1
-            print("Replanning successful:", replan_count)
-
+        # Update robot status
+        if pedestrian_blocked:
+            robot_status = "Pedestrian blocking"
+        elif static_blocked:
+            robot_status = "Blocked by obstacle"
+        elif autonomous and controller.arrived:
+            robot_status = "Delivered"
+        elif autonomous and stuck_time > 0.5:
+            robot_status = "Waiting / Replanning"
+        elif autonomous:
+            robot_status = "Autonomous"
+        elif v > 0:
+            robot_status = "Moving forward"
+        elif v < 0:
+            robot_status = "Reversing"
+        elif omega != 0:
+            robot_status = "Rotating"
         else:
-            replan_failures += 1
-            print("Replanning failed:", replan_failures)
-
-        stuck_time = 0.0
-
-
-
-
-    # Update robot status
-    if pedestrian_blocked:
-        robot_status = "Pedestrian blocking"
-    elif static_blocked:
-        robot_status = "Blocked by obstacle"
-    elif autonomous and controller.arrived:
-        robot_status = "Delivered"
-    elif autonomous and stuck_time > 0.5:
-        robot_status = "Waiting / Replanning"
-    elif autonomous:
-        robot_status = "Autonomous"
-    elif v > 0:
-        robot_status = "Moving forward"
-    elif v < 0:
-        robot_status = "Reversing"
-    elif omega != 0:
-        robot_status = "Rotating"
+            robot_status = "Idle"
     else:
-        robot_status = "Idle"
-
+        if results_saved:
+            robot_status = "Delivered" if delivery_completed else "Trial ended"
+        else:
+            robot_status = "Paused"
+    
     # Follow robot
     if follow_robot:
         camera_x = x
