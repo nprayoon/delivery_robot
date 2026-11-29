@@ -13,23 +13,49 @@ from local_planner import LocalPlanner, PED_BUFFER
 import csv
 import matplotlib.pyplot as plt
 from datetime import datetime
-
+import sys
+import os
 
 HERE = Path(__file__).resolve().parent
+
+# Batch evaluation settings
+BATCH_MODE = "--batch" in sys.argv
+BATCH_DT = 0.05
+BATCH_TIMEOUT = 400.0
+
+BATCH_PICKUP = "Cohon University Center"
+BATCH_DROPOFF = "Warner Hall"
+
+BATCH_SCENARIOS = [
+    (0, False),
+    (10, False),
+    (20, False),
+    (50, False),
+    (10, True),
+    (20, True),
+    (50, True)
+]
+
+batch_index = 0
+
+if BATCH_MODE:
+    os.environ["SDL_VIDEODRIVER"] = "dummy"
 
 pygame.init()
 
 # Detect laptop screen resolution
-display_info = pygame.display.Info()
-
-WIDTH = display_info.current_w
-HEIGHT = display_info.current_h
+if BATCH_MODE:
+    WIDTH, HEIGHT = 1920, 1080
+else:
+    display_info = pygame.display.Info()
+    WIDTH = display_info.current_w
+    HEIGHT = display_info.current_h
 
 # Fullscreen display
-screen = pygame.display.set_mode(
-    (WIDTH, HEIGHT),
-    pygame.FULLSCREEN
-)
+if BATCH_MODE:
+    screen = pygame.display.set_mode((WIDTH, HEIGHT))
+else:
+    screen = pygame.display.set_mode((WIDTH, HEIGHT), pygame.FULLSCREEN)
 
 # Layout settings
 MARGIN = 15
@@ -578,6 +604,17 @@ def start_delivery(pickup, dropoff):
 
     return True
 paused = False
+
+def start_batch_trial(index):
+    global NUM_PEDESTRIANS, moving_pedestrians
+
+    NUM_PEDESTRIANS, moving_pedestrians = BATCH_SCENARIOS[index]
+
+    print(f"\n========== EXPERIMENT {index + 1}/{len(BATCH_SCENARIOS)} ==========")
+    print(f"Pedestrians: {NUM_PEDESTRIANS}")
+    print(f"Moving pedestrians: {moving_pedestrians}")
+
+    return start_delivery(BATCH_PICKUP, BATCH_DROPOFF)
 
 def replan_route(robot, obstacles):
     obstacle_radius = ROBOT_RADIUS + PED_RADIUS + PED_BUFFER
@@ -1228,8 +1265,14 @@ reset_button = pygame.Rect(INFO_X + 2 * (BUTTON_WIDTH + 10), DELIVERY_Y + 125, B
 # Main simulation loop
 running = True
 
+if BATCH_MODE:
+    running = start_batch_trial(batch_index)
+
 while running:
-    dt = clock.tick(60) / 1000.0
+    if BATCH_MODE:
+        dt = BATCH_DT
+    else:
+        dt = clock.tick(60) / 1000.0
     
 
     for event in pygame.event.get():
@@ -1683,6 +1726,28 @@ while running:
             robot_status = "Delivered" if delivery_completed else "Trial ended"
         else:
             robot_status = "Paused"
+
+    # Automated batch evaluation
+    if BATCH_MODE:
+
+        # End unsuccessful trial after timeout
+        if not results_saved and elapsed_time >= BATCH_TIMEOUT:
+            delivery_time = elapsed_time
+            print_performance_summary()
+            save_performance_results()
+
+        # Advance to next experiment
+        if results_saved:
+            batch_index += 1
+
+            if batch_index >= len(BATCH_SCENARIOS):
+                print("\nAll batch experiments completed.")
+                running = False
+            else:
+                running = start_batch_trial(batch_index)
+
+        # Skip visualization in batch mode
+        continue
     
     # Follow robot
     if follow_robot:
