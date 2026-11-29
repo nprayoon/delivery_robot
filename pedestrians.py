@@ -14,7 +14,8 @@ import numpy as np
 import campus_grid as cg
 
 PED_RADIUS = 0.25       # meters (a person seen from above)
-
+DIRECTION_MIN_TIME = 2.0
+DIRECTION_MAX_TIME = 5.0
 
 def walking_grid(grid, png_path=cg.DEFAULT_MAP):
     """A copy of the campus grid where stairs are walkable too (for people)."""
@@ -74,6 +75,9 @@ class Crowd:
         self.speed = self.rng.uniform(speed[0], speed[1], n)
         self.paths = [None] * n          # current trip of each walking pedestrian
         self.along = np.zeros(n)         # meters walked along the current trip
+        self.direction = self.rng.uniform(-np.pi, np.pi, n)
+        self.direction_timer = self.rng.uniform(DIRECTION_MIN_TIME, DIRECTION_MAX_TIME, n)
+        self.walkable = cg.free_mask(self.grid)
 
     def __len__(self):
         return len(self.pos)
@@ -84,6 +88,8 @@ class Crowd:
         self.speed = np.append(self.speed, speed)
         self.paths.append(None)
         self.along = np.append(self.along, 0.0)
+        self.direction = np.append(self.direction, self.rng.uniform(-np.pi, np.pi))
+        self.direction_timer = np.append(self.direction_timer, self.rng.uniform(DIRECTION_MIN_TIME, DIRECTION_MAX_TIME))
 
     def remove_pedestrian(self, index):
         self.pos = np.delete(self.pos, index, axis=0)
@@ -91,6 +97,8 @@ class Crowd:
         self.speed = np.delete(self.speed, index)
         self.paths.pop(index)
         self.along = np.delete(self.along, index)
+        self.direction = np.delete(self.direction, index)
+        self.direction_timer = np.delete(self.direction_timer, index)
 
 
     def move_pedestrian(self, index, position):
@@ -111,20 +119,50 @@ class Crowd:
         self.paths[i] = np.vstack([self.pos[i], path])
         self.along[i] = 0.0
 
+    def valid_position(self, position):
+        res = self.grid.resolution
+        x, y = position
+
+        c0 = int(np.floor((x - PED_RADIUS) / res))
+        c1 = int(np.floor((x + PED_RADIUS) / res))
+        r0 = int(np.floor((y - PED_RADIUS) / res))
+        r1 = int(np.floor((y + PED_RADIUS) / res))
+
+        height, width = self.walkable.shape
+
+        if r0 < 0 or c0 < 0 or r1 >= height or c1 >= width:
+            return False
+        return bool(np.all(self.walkable[r0:r1 + 1, c0:c1 + 1]))
+
     def step(self, dt):
-        """Move every walking pedestrian dt seconds along its trip."""
+        if dt <= 0:
+            return
+
+        self.vel[:] = 0.0
+
         for i in np.flatnonzero(self.speed > 0):
-            if self.paths[i] is None:
-                self._new_trip(i)
-            path = self.paths[i]
-            seg = np.r_[0, np.cumsum(np.linalg.norm(np.diff(path, axis=0), axis=1))]
-            self.along[i] += self.speed[i] * dt
-            if self.along[i] >= seg[-1]:          # arrived: start another trip
-                self.pos[i] = path[-1]
-                self.vel[i] = 0.0
-                self._new_trip(i)
-                continue
-            new = np.array([np.interp(self.along[i], seg, path[:, 0]),
-                            np.interp(self.along[i], seg, path[:, 1])])
-            self.vel[i] = (new - self.pos[i]) / dt
-            self.pos[i] = new
+            self.direction_timer[i] -= dt
+
+            # Randomly change direction
+            if self.direction_timer[i] <= 0:
+                self.direction[i] = self.rng.uniform(-np.pi, np.pi)
+                self.direction_timer[i] = self.rng.uniform(DIRECTION_MIN_TIME, DIRECTION_MAX_TIME)
+
+            # Calculate walking velocity
+            direction = np.array([
+                np.cos(self.direction[i]),
+                np.sin(self.direction[i])
+            ])
+
+            velocity = self.speed[i] * direction
+            new_position = self.pos[i] + velocity * dt
+
+            # Move if the position is valid
+            if self.valid_position(new_position):
+                self.pos[i] = new_position
+                self.vel[i] = velocity
+
+            # Change direction if blocked
+            else:
+                self.direction[i] = self.rng.uniform(-np.pi, np.pi)
+                self.direction_timer[i] = self.rng.uniform(DIRECTION_MIN_TIME, DIRECTION_MAX_TIME)

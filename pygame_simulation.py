@@ -73,6 +73,7 @@ FOLLOW_SIZE = min(
     available_width - MAIN_WIDTH,
     available_height
 )
+FOLLOW_SIZE = min(FOLLOW_SIZE, HEIGHT - 470)
 
 # Panel positions
 MAIN_X = MARGIN
@@ -334,6 +335,100 @@ def draw_route(surface, cam_x, cam_y, cam_zoom):
             6
         )
 
+def start_delivery(pickup, dropoff):
+    global route, route_length, robot, controller, crowd
+    global start, goal, destination, autonomous
+    global elapsed_time, distance_traveled, robot_status
+    global stuck_time, last_replan_time, replan_count, replan_failures
+    global cached_v_cmd, cached_omega_cmd, local_plan_timer
+    global pedestrian_collision_checker, selected_pedestrian
+    global x, y, theta, v, omega, blocked
+    global NUM_PEDESTRIANS
+    global pedestrian_blocked, static_blocked
+
+    if pickup == dropoff:
+        print("Pickup and drop-off must be different buildings.")
+        return False
+
+    # Generate new delivery route
+    try:
+        new_start = cg.find_entrance(entrances, pickup)
+        new_goal = cg.find_entrance(entrances, dropoff, near_xy=new_start["delivery_xy"])
+
+        new_route = cg.plan_route(
+            gt, new_start["delivery_xy"], new_goal["delivery_xy"],
+            step_m=PLANNING_STEP, elevation=elev, elev_res=elev_res
+        )
+
+        if new_route is None or len(new_route) < 2:
+            print("No valid delivery route found.")
+            return False
+
+        if collision_checker.is_collision(*new_route[0]):
+            print("Starting position is blocked.")
+            return False
+
+        # Prepare pedestrians for the new route
+        speed_range = (PEDESTRIAN_MIN_SPEED, PEDESTRIAN_MAX_SPEED) if moving_pedestrians else (0.0, 0.0)
+        new_crowd = Crowd(gt, new_route, NUM_PEDESTRIANS, speed=speed_range, seed=0)
+
+    except (RuntimeError, ValueError) as error:
+        print("Delivery planning failed:", error)
+        return False
+
+    # Update delivery route
+    start, goal = new_start, new_goal
+    route = new_route
+    destination = route[-1].copy()
+    route_length = np.sum(np.linalg.norm(np.diff(route, axis=0), axis=1))
+
+    # Initialize robot
+    direction = route[1] - route[0]
+    initial_theta = np.arctan2(direction[1], direction[0])
+
+    robot = Robot(route[0][0], route[0][1], initial_theta)
+    controller = PurePursuit(route)
+
+    # Clear previous motion trajectories
+    local_planner.trajectories = []
+    local_planner.best_trajectory = None
+
+    # Update robot visualization state
+    x, y = robot.pos
+    theta, v, omega = robot.theta, robot.v, robot.omega
+
+    # Reset pedestrians
+    crowd = new_crowd
+    pedestrian_collision_checker = CollisionChecker(crowd.grid)
+    selected_pedestrian = None
+    NUM_PEDESTRIANS = len(crowd)
+
+    # Reset simulation metrics
+    elapsed_time = 0.0
+    distance_traveled = 0.0
+    stuck_time = 0.0
+    last_replan_time = -REPLAN_INTERVAL
+    replan_count = 0
+    replan_failures = 0
+
+    # Reset motion commands
+    cached_v_cmd = 0.0
+    cached_omega_cmd = 0.0
+    local_plan_timer = LOCAL_PLAN_INTERVAL
+
+    blocked = False
+    pedestrian_blocked = False
+    static_blocked = False
+
+    autonomous = True
+    robot_status = "Autonomous"
+
+
+    print("New delivery:", pickup, "->", dropoff)
+    print("Route length:", round(route_length, 2), "meters")
+
+    return True
+
 def replan_route(robot, obstacles):
     obstacle_radius = ROBOT_RADIUS + PED_RADIUS + PED_BUFFER
 
@@ -555,6 +650,73 @@ def draw_button(rect, label):
 
     screen.blit(text, text_rect)
 
+def draw_delivery_controls():
+    white = (255, 255, 255)
+    gray = (170, 185, 175)
+    background = (55, 70, 61)
+
+    # Section title
+    title = info_title_font.render("Delivery Settings", True, white)
+    screen.blit(title, (INFO_X, DELIVERY_Y))
+
+    # Pickup dropdown
+    pygame.draw.rect(screen, background, pickup_rect, border_radius=5)
+    pickup_text = info_label_font.render(selected_pickup, True, white)
+    screen.blit(pickup_text, (pickup_rect.x + 10, pickup_rect.y + 7))
+
+    # Drop-off label
+    label = info_label_font.render("Drop-off Location", True, gray)
+    screen.blit(label, (INFO_X, DELIVERY_Y + 60))
+
+    # Drop-off dropdown
+    pygame.draw.rect(screen, background, dropoff_rect, border_radius=5)
+    dropoff_text = info_label_font.render(selected_dropoff, True, white)
+    screen.blit(dropoff_text, (dropoff_rect.x + 10, dropoff_rect.y + 7))
+
+    # Dropdown arrows
+    for rect in [pickup_rect, dropoff_rect]:
+        cx, cy = rect.right - 15, rect.centery
+        pygame.draw.polygon(screen, white, [
+            (cx - 5, cy - 3), (cx + 5, cy - 3), (cx, cy + 3)
+        ])
+
+    # Delivery buttons
+    draw_button(start_button, "Start Delivery")
+    draw_button(reset_button, "Reset")
+
+def dropdown_rect():
+    rect = pickup_rect if active_dropdown == "pickup" else dropoff_rect
+    rows = min(DROPDOWN_VISIBLE_ROWS, len(building_names))
+    height = rows * DROPDOWN_ROW_HEIGHT
+
+    return pygame.Rect(rect.x, rect.y - height, rect.width, height)
+
+
+def draw_dropdown_menu():
+    if active_dropdown is None:
+        return
+
+    menu = dropdown_rect()
+    pygame.draw.rect(screen, (45, 58, 50), menu)
+
+    visible_buildings = building_names[
+        dropdown_scroll:dropdown_scroll + DROPDOWN_VISIBLE_ROWS
+    ]
+
+    for i, building in enumerate(visible_buildings):
+        row = pygame.Rect(menu.x, menu.y + i * DROPDOWN_ROW_HEIGHT,
+                          menu.width, DROPDOWN_ROW_HEIGHT)
+
+        # Highlight hovered building
+        if row.collidepoint(pygame.mouse.get_pos()):
+            pygame.draw.rect(screen, (85, 105, 92), row)
+
+        text = info_label_font.render(building, True, (255, 255, 255))
+        screen.blit(text, (row.x + 10, row.y + 6))
+
+    # Menu outline
+    pygame.draw.rect(screen, (120, 140, 130), menu, 1)
+
 def draw_information():
 
     white = (255, 255, 255)
@@ -692,10 +854,20 @@ def draw_information():
 
 # Load building entrances
 entrances = cg.load_entrances()
+building_names = sorted(set(entrance["building"] for entrance in entrances))
 
-# Select delivery locations
+# Default delivery locations
 PICKUP = "Cohon University Center"
 DROPOFF = "Baker Hall"
+
+# Select delivery locations
+selected_pickup = PICKUP
+selected_dropoff = DROPOFF
+
+active_dropdown = None
+dropdown_scroll = 0
+DROPDOWN_ROW_HEIGHT = 28
+DROPDOWN_VISIBLE_ROWS = 8
 
 start = cg.find_entrance(
     entrances,
@@ -766,6 +938,13 @@ print(
 
 controller = PurePursuit(route)
 local_planner = LocalPlanner(collision_checker)
+# Local planner update settings
+LOCAL_PLAN_INTERVAL = 0.1
+local_plan_timer = LOCAL_PLAN_INTERVAL
+
+cached_v_cmd = 0.0
+cached_omega_cmd = 0.0
+
 autonomous = True
 
 # Dynamic replanning settings
@@ -798,6 +977,9 @@ MIN_PEDESTRIANS = 0
 MAX_PEDESTRIANS = 100
 PEDESTRIAN_STEP = 5
 PEDESTRIAN_SPEED = 0.0
+PEDESTRIAN_MIN_SPEED = 0.8
+PEDESTRIAN_MAX_SPEED = 1.5
+moving_pedestrians = False
 
 crowd = Crowd(gt, route, NUM_PEDESTRIANS, speed=(PEDESTRIAN_SPEED, PEDESTRIAN_SPEED), seed=0)
 pedestrian_collision_checker = CollisionChecker(crowd.grid)
@@ -859,6 +1041,16 @@ plus_button = pygame.Rect(
     BUTTON_SIZE
 )
 
+# Delivery control layout
+DELIVERY_Y = INFO_Y + 240
+DROPDOWN_HEIGHT = 30
+BUTTON_WIDTH = (INFO_WIDTH - 10) // 2
+
+pickup_rect = pygame.Rect(INFO_X, DELIVERY_Y + 25, INFO_WIDTH, DROPDOWN_HEIGHT)
+dropoff_rect = pygame.Rect(INFO_X, DELIVERY_Y + 80, INFO_WIDTH, DROPDOWN_HEIGHT)
+
+start_button = pygame.Rect(INFO_X, DELIVERY_Y + 125, BUTTON_WIDTH, 35)
+reset_button = pygame.Rect(INFO_X + BUTTON_WIDTH + 10, DELIVERY_Y + 125, BUTTON_WIDTH, 35)
 
 # Main simulation loop
 running = True
@@ -872,23 +1064,64 @@ while running:
         if event.type == pygame.QUIT:
             running = False
 
-        # Mouse wheel zoom
+        # Mouse wheel controls
         elif event.type == pygame.MOUSEWHEEL:
+            if active_dropdown is not None:
+                max_scroll = max(0, len(building_names) - DROPDOWN_VISIBLE_ROWS)
+                dropdown_scroll = int(np.clip(dropdown_scroll - event.y, 0, max_scroll))
 
-            if main_rect.collidepoint(
-                pygame.mouse.get_pos()
-            ):
-
+            elif main_rect.collidepoint(pygame.mouse.get_pos()):
                 zoom *= 1.2 ** event.y
-
-                zoom = np.clip(
-                    zoom,
-                    MIN_ZOOM,
-                    MAX_ZOOM
-                )
+                zoom = np.clip(zoom, MIN_ZOOM, MAX_ZOOM)
 
         # Mouse click controls
         elif event.type == pygame.MOUSEBUTTONDOWN:
+
+            if event.button == 1:
+                # Select a building from the open menu
+                if active_dropdown is not None:
+                    menu = dropdown_rect()
+
+                    if menu.collidepoint(event.pos):
+                        index = dropdown_scroll + (event.pos[1] - menu.y) // DROPDOWN_ROW_HEIGHT
+
+                        if index < len(building_names):
+                            if active_dropdown == "pickup":
+                                selected_pickup = building_names[index]
+                            else:
+                                selected_dropoff = building_names[index]
+
+                        active_dropdown = None
+                        continue
+
+                # Open or close pickup dropdown
+                if pickup_rect.collidepoint(event.pos):
+                    active_dropdown = None if active_dropdown == "pickup" else "pickup"
+                    dropdown_scroll = 0
+                    continue
+
+                # Open or close drop-off dropdown
+                if dropoff_rect.collidepoint(event.pos):
+                    active_dropdown = None if active_dropdown == "dropoff" else "dropoff"
+                    dropdown_scroll = 0
+                    continue
+
+                # Close menu when clicking outside
+                if active_dropdown is not None:
+                    active_dropdown = None
+                    continue
+
+                # Start a new delivery
+                if start_button.collidepoint(event.pos):
+                    start_delivery(selected_pickup, selected_dropoff)
+                    continue
+
+                # Reset current delivery
+                if reset_button.collidepoint(event.pos):
+                    selected_pickup = start["building"]
+                    selected_dropoff = goal["building"]
+                    start_delivery(selected_pickup, selected_dropoff)
+                    continue
 
             click_pos = mouse_to_world(event.pos)
 
@@ -904,7 +1137,8 @@ while running:
                     # Add pedestrian
                     if pygame.key.get_mods() & pygame.KMOD_SHIFT:
                         if len(crowd) < MAX_PEDESTRIANS and valid_pedestrian_position(click_pos):
-                            crowd.add_pedestrian(click_pos)
+                            speed = crowd.rng.uniform(PEDESTRIAN_MIN_SPEED, PEDESTRIAN_MAX_SPEED) if moving_pedestrians else 0.0
+                            crowd.add_pedestrian(click_pos, speed=speed)
 
                     # Select pedestrian
                     elif ped_index is not None:
@@ -940,7 +1174,8 @@ while running:
                         position = crowd.candidates[crowd.rng.integers(len(crowd.candidates))]
 
                         if valid_pedestrian_position(position):
-                            crowd.add_pedestrian(position, speed=PEDESTRIAN_SPEED)
+                            speed = crowd.rng.uniform(PEDESTRIAN_MIN_SPEED, PEDESTRIAN_MAX_SPEED) if moving_pedestrians else 0.0
+                            crowd.add_pedestrian(position, speed=speed)
                             added += 1
 
             NUM_PEDESTRIANS = len(crowd)
@@ -972,11 +1207,27 @@ while running:
 
             # Exit fullscreen
             if event.key == pygame.K_ESCAPE:
-                running = False
+                if active_dropdown is not None:
+                    active_dropdown = None
+                else:
+                    running = False
 
             # Toggle autonomous/manual driving
             if event.key == pygame.K_SPACE:
                 autonomous = not autonomous
+                local_plan_timer = LOCAL_PLAN_INTERVAL
+                cached_v_cmd = 0.0
+                cached_omega_cmd = 0.0
+
+            # Toggle pedestrian movement
+            if event.key == pygame.K_p:
+                moving_pedestrians = not moving_pedestrians
+
+                if moving_pedestrians:
+                    crowd.speed = crowd.rng.uniform(PEDESTRIAN_MIN_SPEED, PEDESTRIAN_MAX_SPEED, len(crowd))
+                else:
+                    crowd.speed[:] = 0.0
+                    crowd.vel[:] = 0.0
 
             # Toggle main camera following
             if event.key == pygame.K_f:
@@ -989,31 +1240,31 @@ while running:
                 camera_y = MAP_HEIGHT_M / 2
                 follow_robot = False
 
+
     # Robot motion commands
     if autonomous:
+        local_plan_timer += dt
 
         # Reference commands from Pure Pursuit
         v_ref, omega_ref = controller.control(robot)
 
-        # Detect pedestrians within sensor range
-        distances = np.linalg.norm(
-            crowd.pos - robot.pos,
-            axis=1
-        )
-
-        detected = distances <= 8.0
-
-        # Select safe motion commands
         if controller.arrived or v_ref == 0.0:
             local_planner.trajectories = []
             local_planner.best_trajectory = None
-            v_cmd, omega_cmd = v_ref, omega_ref
 
-        else:
+            cached_v_cmd = v_ref
+            cached_omega_cmd = omega_ref
+            local_plan_timer = LOCAL_PLAN_INTERVAL
 
-            # Select a farther target for local planning
+        elif local_plan_timer >= LOCAL_PLAN_INTERVAL:
+            local_plan_timer = 0.0
+
+            # Detect nearby pedestrians
+            distances = np.linalg.norm(crowd.pos - robot.pos, axis=1)
+            detected = distances <= 8.0
+
+            # Select local planning target
             nearest = np.argmin(np.linalg.norm(route - robot.pos, axis=1))
-
             target_distance = min(controller.arc[nearest] + 3.0, controller.arc[-1])
 
             local_target = np.array([
@@ -1021,10 +1272,13 @@ while running:
                 np.interp(target_distance, controller.arc, route[:, 1])
             ])
 
-            v_cmd, omega_cmd = local_planner.control(
+            cached_v_cmd, cached_omega_cmd = local_planner.control(
                 robot, local_target, v_ref, omega_ref,
                 crowd.pos[detected], crowd.vel[detected]
             )
+
+        v_cmd = cached_v_cmd
+        omega_cmd = cached_omega_cmd
 
     else:
 
@@ -1052,7 +1306,34 @@ while running:
 
     # Limit large simulation time steps
     motion_dt = min(dt, 0.05)
-    crowd.step(motion_dt)
+
+    # Store previous pedestrian positions and progress
+    previous_ped_positions = crowd.pos.copy()
+    previous_ped_along = crowd.along.copy()
+    previous_ped_paths = crowd.paths.copy()
+
+    # Temporarily pause selected pedestrian
+    if selected_pedestrian is not None:
+        saved_speed = crowd.speed[selected_pedestrian]
+        crowd.speed[selected_pedestrian] = 0.0
+        crowd.vel[selected_pedestrian] = 0.0
+
+    # Update pedestrian movement
+    if motion_dt > 0:
+        crowd.step(motion_dt)
+
+    # Restore selected pedestrian's walking speed
+    if selected_pedestrian is not None:
+        crowd.speed[selected_pedestrian] = saved_speed
+
+    # Prevent pedestrians from walking into the robot
+    distances = np.linalg.norm(crowd.pos - robot.pos, axis=1)
+    ped_blocked = distances <= ROBOT_RADIUS + PED_RADIUS
+    crowd.pos[ped_blocked] = previous_ped_positions[ped_blocked]
+    crowd.vel[ped_blocked] = 0.0
+    crowd.along[ped_blocked] = previous_ped_along[ped_blocked]
+    for i in np.flatnonzero(ped_blocked):
+        crowd.paths[i] = previous_ped_paths[i]
 
     # Update robot motion model
     robot.step(v_cmd, omega_cmd, motion_dt)
@@ -1118,6 +1399,10 @@ while running:
         if new_route is not None:
             route = new_route
             controller = PurePursuit(route)
+
+            local_plan_timer = LOCAL_PLAN_INTERVAL
+            cached_v_cmd = 0.0
+            cached_omega_cmd = 0.0
 
             local_planner.trajectories = []
             local_planner.best_trajectory = None
@@ -1270,6 +1555,8 @@ while running:
    
     # Draw information and controls
     draw_information()
+    draw_delivery_controls()
+    draw_dropdown_menu()
     pygame.display.flip()
 
     
