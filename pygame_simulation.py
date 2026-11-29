@@ -4,6 +4,9 @@ import campus_grid as cg
 from pathlib import Path
 
 from simulate import _background
+from robot_model import Robot, V_MAX, OMEGA_MAX, ROBOT_RADIUS
+from collision import CollisionChecker
+
 HERE = Path(__file__).resolve().parent
 
 pygame.init()
@@ -27,13 +30,16 @@ TITLE_HEIGHT = 35
 
 
 
-screen = pygame.display.set_mode((WIDTH, HEIGHT))
+
 pygame.display.set_caption("CMU Delivery Robot Simulation")
 
 clock = pygame.time.Clock()
 
 # Load campus map
 gt, meta = cg.load_campus_grid()
+collision_checker = CollisionChecker(gt)
+# Load campus elevation data
+elev, elev_res = cg.load_elevation()
 
 rgb, cell = _background(gt, cg.DEFAULT_MAP, step=1)
 
@@ -112,9 +118,8 @@ robot_img = pygame.image.load(
 # Robot visualization settings
 
 FOLLOW_ROBOT_SIZE = 30
-MAIN_ROBOT_SIZE = 0.8 * FOLLOW_ROBOT_SIZE
-ROBOT_DIAMETER = 0.7
-ROBOT_RADIUS = 1.1 
+MAIN_ROBOT_SIZE = round(0.8 * FOLLOW_ROBOT_SIZE)
+
 
 def world_to_screen(
     x, y,
@@ -196,6 +201,62 @@ def draw_map(surface, cam_x, cam_y, cam_zoom):
     )
 
     surface.blit(visible_map, screen_pos)
+
+def draw_route(surface, cam_x, cam_y, cam_zoom):
+
+    panel_width = surface.get_width()
+    panel_height = surface.get_height()
+
+    points = []
+
+    # Convert route waypoints to screen coordinates
+    for point in route:
+
+        point_px = world_to_screen(
+            point[0],
+            point[1],
+            cam_x,
+            cam_y,
+            cam_zoom,
+            panel_width,
+            panel_height
+        )
+
+        points.append(point_px)
+
+    # Different line widths for each view
+    if surface is main_panel:
+        line_width = 4
+    else:
+        line_width = 2
+
+    # Draw planned route
+    if len(points) > 1:
+
+        pygame.draw.lines(
+            surface,
+            (65, 160, 255),
+            False,
+            points,
+            line_width
+        )
+
+    # Draw start and destination
+    if points:
+
+        pygame.draw.circle(
+            surface,
+            (50, 200, 100),
+            points[0],
+            6
+        )
+
+        pygame.draw.circle(
+            surface,
+            (255, 70, 70),
+            points[-1],
+            6
+        )
 
 def draw_robot(surface, cam_x, cam_y, cam_zoom):
 
@@ -313,6 +374,23 @@ def draw_information():
 
     screen.blit(title, (INFO_X, INFO_Y))
 
+    # Display robot status
+    status_text = info_label_font.render(
+        robot_status,
+        True,
+        (255, 60, 60) if blocked else (170, 185, 175)
+    )
+
+    screen.blit(
+        status_text,
+        (
+            INFO_X + INFO_WIDTH - status_text.get_width(),
+            INFO_Y
+        )
+    )
+
+
+
     # Divider
     pygame.draw.line(
         screen,
@@ -414,23 +492,99 @@ def draw_information():
 
     screen.blit(count_text, count_rect)
 
+
 # Load building entrances
 entrances = cg.load_entrances()
 
-# Use a building entrance as the starting position
-start = entrances[0]
+# Select delivery locations
+PICKUP = "Cohon University Center"
+DROPOFF = "Baker Hall"
 
-x, y = start["delivery_xy"]
-theta = np.pi / 2
+start = cg.find_entrance(
+    entrances,
+    PICKUP
+)
 
-v = 0.0
-omega = 0.0
-V_MAX = 1.2
-OMEGA_MAX = 1.5
+goal = cg.find_entrance(
+    entrances,
+    DROPOFF,
+    near_xy=start["delivery_xy"]
+)
+
+# Generate global A* route
+route = cg.plan_route(
+    gt,
+    start["delivery_xy"],
+    goal["delivery_xy"],
+    elevation=elev,
+    elev_res=elev_res
+)
+
+# Calculate total planned route distance
+route_length = np.sum(
+    np.linalg.norm(
+        np.diff(route, axis=0),
+        axis=1
+    )
+)
+
+print("Pickup:", start["building"])
+print("Drop-off:", goal["building"])
+print("Route points:", len(route))
+print("Route length:", round(route_length, 2), "meters")
+
+print(
+    "Distance from requested destination:",
+    np.linalg.norm(
+        route[-1] - np.array(goal["delivery_xy"])
+    )
+)
+
+
+
+# Find a starting entrance with sufficient clearance
+start = None
+
+for entrance in entrances:
+
+    start_x, start_y = entrance["delivery_xy"]
+
+    if not collision_checker.is_collision(start_x, start_y):
+        start = entrance
+        break
+
+if start is None:
+    raise RuntimeError("No collision-free starting entrance found")
+
+# Initial heading along the planned route
+if len(route) > 1:
+    direction = route[1] - route[0]
+
+    initial_theta = np.arctan2(
+        direction[1],
+        direction[0]
+    )
+else:
+    initial_theta = 0.0
+
+# Initialize robot at first planned waypoint
+robot = Robot(
+    route[0][0],
+    route[0][1],
+    initial_theta
+)
+
+# Robot state for visualization
+x, y = robot.pos
+theta = robot.theta
+
+v = robot.v
+omega = robot.omega
 
 # Simulation metrics
-elapsed_time = 0.0
-distance_traveled = 0.0
+# elapsed_time = 0.0
+# distance_traveled = 0.0
+
 # Pedestrian settings
 NUM_PEDESTRIANS = 20
 MIN_PEDESTRIANS = 0
@@ -587,39 +741,69 @@ while running:
 
     # Keyboard controls
     keys = pygame.key.get_pressed()
-    v = 0.0
-    omega = 0.0
+
+    v_cmd = 0.0
+    omega_cmd = 0.0
+
     if keys[pygame.K_UP]:
-        v = V_MAX
+        v_cmd = V_MAX
+
     if keys[pygame.K_DOWN]:
-        v = -V_MAX
+        v_cmd = -V_MAX
+
     if keys[pygame.K_LEFT]:
-        omega = OMEGA_MAX
+        omega_cmd = OMEGA_MAX
+
     if keys[pygame.K_RIGHT]:
-        omega = -OMEGA_MAX
+        omega_cmd = -OMEGA_MAX
 
     
-    # Store previous robot position
-    previous_x = x
-    previous_y = y
+    # Store previous robot state
+    previous_pos = robot.pos
+    previous_theta = robot.theta
 
-    # Differential-drive motion
-    x += v * np.cos(theta) * dt
-    y += v * np.sin(theta) * dt
-    theta += omega * dt
+    # Limit large simulation time steps
+    motion_dt = min(dt, 0.05)
+
+    # Update robot motion model
+    robot.step(v_cmd, omega_cmd, motion_dt)
+
+    # Check proposed movement
+    blocked = collision_checker.is_collision(
+        robot.x,
+        robot.y
+    )
+
+    # Reject movement if collision occurs
+    if blocked:
+
+        robot.x = previous_pos[0]
+        robot.y = previous_pos[1]
+        robot.theta = previous_theta
+
+        robot.v = 0.0
+        robot.omega = 0.0
+
+    # Retrieve updated robot state
+    x, y = robot.pos
+    theta = robot.theta
+    v = robot.v
+    omega = robot.omega
+
+
 
     # Track distance traveled
-    distance_traveled += np.hypot(
-        x - previous_x,
-        y - previous_y
+    distance_traveled += np.linalg.norm(
+        robot.pos - previous_pos
     )
 
 
-    # Keep theta between -pi and pi
-    theta = (theta + np.pi) % (2 * np.pi) - np.pi
+
 
     # Update robot status
-    if v > 0:
+    if blocked:
+        robot_status = "Blocked"
+    elif v > 0:
         robot_status = "Moving forward"
     elif v < 0:
         robot_status = "Reversing"
@@ -645,6 +829,14 @@ while running:
         zoom
     )
 
+    # Draw planned route
+    draw_route(
+        main_panel,
+        camera_x,
+        camera_y,
+        zoom
+    )
+
     draw_robot(
         main_panel,
         camera_x,
@@ -654,6 +846,14 @@ while running:
 
     # Draw robot-following camera
     draw_map(
+        follow_panel,
+        x,
+        y,
+        follow_zoom
+    )
+
+    # Draw planned route
+    draw_route(
         follow_panel,
         x,
         y,

@@ -1,0 +1,63 @@
+import numpy as np
+import campus_grid as cg
+
+from robot_model import ROBOT_RADIUS
+
+
+class CollisionChecker:
+
+    def __init__(self, grid):
+
+        self.free = cg.free_mask(grid)
+        self.resolution = grid.resolution
+
+        self.height, self.width = self.free.shape
+
+    def is_collision(self, x, y, radius=ROBOT_RADIUS):
+
+        res = self.resolution
+
+        # Find bounding box of robot footprint
+        col_min = int(np.floor((x - radius) / res))
+        col_max = int(np.floor((x + radius) / res))
+
+        row_min = int(np.floor((y - radius) / res))
+        row_max = int(np.floor((y + radius) / res))
+
+        # Check map boundaries
+        if (
+            col_min < 0 or
+            row_min < 0 or
+            col_max >= self.width or
+            row_max >= self.height
+        ):
+            return True
+
+        # Extract nearby occupancy cells
+        region = self.free[
+            row_min:row_max + 1,
+            col_min:col_max + 1
+        ]
+
+        # Calculate nearest points on each grid cell
+        cols = np.arange(col_min, col_max + 1)
+        rows = np.arange(row_min, row_max + 1)
+
+        dx = np.maximum(
+            np.abs((cols + 0.5) * res - x) - res / 2,
+            0
+        )
+
+        dy = np.maximum(
+            np.abs((rows + 0.5) * res - y) - res / 2,
+            0
+        )
+
+        # Identify cells intersecting circular footprint
+        footprint = (
+            dx[None, :] ** 2 +
+            dy[:, None] ** 2
+        ) <= radius ** 2
+
+        # Collision if footprint overlaps non-free cells
+        return bool(np.any(footprint & ~region))

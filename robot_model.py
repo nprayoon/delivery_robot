@@ -2,7 +2,7 @@ import numpy as np
 
 DT = 0.1
 
-ROBOT_RADIUS = 0.35
+ROBOT_RADIUS = 1.1
 
 V_MAX = 1.2
 A_MAX = 0.5
@@ -33,11 +33,63 @@ class Robot:
             np.sin(self.theta)
         ])
 
+    def step(self, v_cmd, omega_cmd, dt=DT):
+
+        # Limit commanded velocities
+        v_cmd = np.clip(v_cmd, -V_MAX, V_MAX)
+
+        omega_cmd = np.clip(
+            omega_cmd,
+            -OMEGA_MAX,
+            OMEGA_MAX
+        )
+
+        # Limit linear acceleration
+        dv = np.clip(
+            v_cmd - self.v,
+            -A_MAX * dt,
+            A_MAX * dt
+        )
+
+        # Limit angular acceleration
+        domega = np.clip(
+            omega_cmd - self.omega,
+            -ALPHA_MAX * dt,
+            ALPHA_MAX * dt
+        )
+
+        # Update actual velocities
+        self.v += dv
+        self.omega += domega
+
+        # Update robot position and orientation
+        self.x += self.v * np.cos(self.theta) * dt
+        self.y += self.v * np.sin(self.theta) * dt
+        self.theta += self.omega * dt
+
+        # Normalize orientation
+        self.theta = (self.theta + np.pi) % (2 * np.pi) - np.pi
+
 
 if __name__ == "__main__":
-    robot = Robot(10, 20, np.pi / 2)
-    print("Position:", robot.pos)
-    print("Heading:", robot.heading)
-    print("Orientation:", robot.theta)
-    print("Linear velocity:", robot.v)
-    print("Angular velocity:", robot.omega)
+
+    robot = Robot(0, 0, 0)
+
+    # Accelerate for 3 seconds
+    for i in range(30):
+        robot.step(1.2, 0.0)
+
+    print("Starting braking test")
+    print("Initial position:", robot.pos)
+    print("Initial speed:", robot.v)
+
+    # Command the robot to stop
+    for i in range(30):
+
+        robot.step(0.0, 0.0)
+
+        print(
+            f"Time: {(i + 1) * DT:.1f}s | "
+            f"Position: {robot.pos.round(3)} | "
+            f"Speed: {robot.v:.2f} m/s"
+        )
