@@ -53,7 +53,7 @@ class Crowd:
         self.trip_m = trip_m
 
         # Walkable coarse cells near the route (the same cells plan_route uses)
-        prep = cg._prepare(self.grid, 0.5, None, 1.0, cg.SMOOTH_M, cg.MAX_GRADE)
+        prep = cg._prepare(self.grid, 0.5, None, 1.0, cg.SMOOTH_M, cg.MAX_GRADE, agent_radius=PED_RADIUS)
         main, res_c = prep['main'], prep['res_c']
         near = np.zeros(main.shape, dtype=np.uint8)
         cells = (np.asarray(route) / res_c).astype(int)
@@ -78,6 +78,28 @@ class Crowd:
     def __len__(self):
         return len(self.pos)
 
+    def add_pedestrian(self, position, speed=0.0):
+        self.pos = np.vstack([self.pos,position])
+        self.vel = np.vstack([self.vel, [0.0, 0.0]])
+        self.speed = np.append(self.speed, speed)
+        self.paths.append(None)
+        self.along = np.append(self.along, 0.0)
+
+    def remove_pedestrian(self, index):
+        self.pos = np.delete(self.pos, index, axis=0)
+        self.vel = np.delete(self.vel, index, axis=0)
+        self.speed = np.delete(self.speed, index)
+        self.paths.pop(index)
+        self.along = np.delete(self.along, index)
+
+
+    def move_pedestrian(self, index, position):
+        self.pos[index] = position
+        self.vel[index] = [0.0, 0.0]
+        self.paths[index] = None
+        self.along[index] = 0.0
+
+
     def _new_trip(self, i):
         """Send pedestrian i toward a random sidewalk point trip_m away."""
         d = np.linalg.norm(self.candidates - self.pos[i], axis=1)
@@ -85,7 +107,7 @@ class Crowd:
         if len(options) == 0:
             options = np.arange(len(self.candidates))
         goal = self.candidates[self.rng.choice(options)]
-        path = cg.plan_route(self.grid, self.pos[i], goal)
+        path = cg.plan_route(self.grid, self.pos[i], goal, agent_radius=PED_RADIUS)
         self.paths[i] = np.vstack([self.pos[i], path])
         self.along[i] = 0.0
 

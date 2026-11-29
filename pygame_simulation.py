@@ -6,6 +6,9 @@ from pathlib import Path
 from simulate import _background
 from robot_model import Robot, V_MAX, OMEGA_MAX, ROBOT_RADIUS
 from collision import CollisionChecker
+from controller import PurePursuit
+from pedestrians import Crowd, PED_RADIUS
+from local_planner import LocalPlanner, PED_BUFFER
 
 HERE = Path(__file__).resolve().parent
 
@@ -101,6 +104,7 @@ camera_y = MAP_HEIGHT_M / 2
 
 dragging = False
 follow_robot = False
+selected_pedestrian = None
 
 # Local camera field of view
 FOLLOW_VIEW_M = 30.0
@@ -136,6 +140,78 @@ def world_to_screen(
     py = panel_height / 2 - (y - cam_y) * pixels_per_meter
 
     return int(px), int(py)
+
+def screen_to_world(
+    px, py,
+    cam_x, cam_y,
+    cam_zoom,
+    panel_width,
+    panel_height
+):
+
+    pixels_per_meter = BASE_SCALE * cam_zoom / cell
+
+    world_x = cam_x + (
+        px - panel_width / 2
+    ) / pixels_per_meter
+
+    world_y = cam_y - (
+        py - panel_height / 2
+    ) / pixels_per_meter
+
+    return np.array([world_x, world_y])
+
+def mouse_to_world(position):
+    if main_rect.collidepoint(position):
+        return screen_to_world(
+            position[0] - MAIN_X, position[1] - MAIN_Y,
+            camera_x, camera_y, zoom, MAIN_WIDTH, MAIN_HEIGHT
+        )
+
+    elif follow_rect.collidepoint(position):
+        return screen_to_world(
+            position[0] - FOLLOW_X, position[1] - FOLLOW_Y,
+            x, y, follow_zoom, FOLLOW_SIZE, FOLLOW_SIZE
+        )
+
+    return None
+
+def find_pedestrian(position, selection_radius):
+
+    if len(crowd) == 0:
+        return None
+
+    distances = np.linalg.norm(
+        crowd.pos - position,
+        axis=1
+    )
+
+    nearest = np.argmin(distances)
+
+    if distances[nearest] <= selection_radius:
+        return int(nearest)
+
+    return None
+
+def valid_pedestrian_position(position):
+
+    # Check walkable ground
+    if pedestrian_collision_checker.is_collision(
+        position[0],
+        position[1],
+        radius=PED_RADIUS
+    ):
+        return False
+
+    # Prevent placement inside the robot
+    distance = np.linalg.norm(
+        position - robot.pos
+    )
+
+    if distance <= ROBOT_RADIUS + PED_RADIUS:
+        return False
+
+    return True
 
 def draw_map(surface, cam_x, cam_y, cam_zoom):
 
@@ -257,6 +333,127 @@ def draw_route(surface, cam_x, cam_y, cam_zoom):
             points[-1],
             6
         )
+
+def replan_route(robot, obstacles):
+    obstacle_radius = ROBOT_RADIUS + PED_RADIUS + PED_BUFFER
+
+    try:
+        new_route = cg.plan_route(
+            gt, robot.pos, destination,
+            step_m=PLANNING_STEP,
+            elevation=elev, elev_res=elev_res,
+            obstacles=obstacles,
+            obstacle_radius=obstacle_radius
+        )
+
+        if new_route is None or len(new_route) < 2:
+            return None
+
+        # Ensure the destination has not changed
+        if np.linalg.norm(new_route[-1] - destination) > PLANNING_STEP:
+            return None
+
+        return new_route
+
+    except RuntimeError:
+        return None
+    
+
+def draw_trajectories(surface, cam_x, cam_y, cam_zoom):
+
+    if not autonomous:
+        return
+
+    panel_width = surface.get_width()
+    panel_height = surface.get_height()
+
+    for trajectory, safe in local_planner.trajectories:
+
+        points = [
+            world_to_screen(
+                point[0],
+                point[1],
+                cam_x,
+                cam_y,
+                cam_zoom,
+                panel_width,
+                panel_height
+            )
+            for point in trajectory
+        ]
+
+        if safe:
+            color = (150, 150, 150)
+        else:
+            color = (220, 70, 70)
+
+        if len(points) > 1:
+            pygame.draw.lines(
+                surface,
+                color,
+                False,
+                points,
+                1
+            )
+
+    # Highlight selected trajectory
+    if local_planner.best_trajectory is not None:
+
+        points = [
+            world_to_screen(
+                point[0],
+                point[1],
+                cam_x,
+                cam_y,
+                cam_zoom,
+                panel_width,
+                panel_height
+            )
+            for point in local_planner.best_trajectory
+        ]
+
+        if len(points) > 1:
+            pygame.draw.lines(
+                surface,
+                (40, 200, 100),
+                False,
+                points,
+                3
+            )
+
+
+
+def draw_pedestrians(surface, cam_x, cam_y, cam_zoom):
+
+    panel_width = surface.get_width()
+    panel_height = surface.get_height()
+
+    pixels_per_meter = BASE_SCALE * cam_zoom / cell
+
+    # Pedestrian display size
+    if surface is main_panel:
+        radius = max(5, round(PED_RADIUS * pixels_per_meter))
+    else:
+        radius = max(11, round(PED_RADIUS * pixels_per_meter))
+    
+
+    for ped_x, ped_y in crowd.pos:
+
+        ped_px = world_to_screen(
+            ped_x,
+            ped_y,
+            cam_x,
+            cam_y,
+            cam_zoom,
+            panel_width,
+            panel_height
+        )
+
+        outline_color = (0, 0, 0)
+        fill_color = (155, 65, 210)
+
+        pygame.draw.circle(surface, fill_color, ped_px, radius)
+        pygame.draw.circle(surface, outline_color, ped_px, radius, 2)
 
 def draw_robot(surface, cam_x, cam_y, cam_zoom):
 
@@ -516,6 +713,7 @@ route = cg.plan_route(
     gt,
     start["delivery_xy"],
     goal["delivery_xy"],
+    step_m=0.2,
     elevation=elev,
     elev_res=elev_res
 )
@@ -542,19 +740,7 @@ print(
 
 
 
-# Find a starting entrance with sufficient clearance
-start = None
 
-for entrance in entrances:
-
-    start_x, start_y = entrance["delivery_xy"]
-
-    if not collision_checker.is_collision(start_x, start_y):
-        start = entrance
-        break
-
-if start is None:
-    raise RuntimeError("No collision-free starting entrance found")
 
 # Initial heading along the planned route
 if len(route) > 1:
@@ -573,6 +759,27 @@ robot = Robot(
     route[0][1],
     initial_theta
 )
+print(
+    "Starting position collision:",
+    collision_checker.is_collision(robot.x, robot.y)
+)
+
+controller = PurePursuit(route)
+local_planner = LocalPlanner(collision_checker)
+autonomous = True
+
+# Dynamic replanning settings
+PLANNING_STEP = 0.2
+STUCK_TIMEOUT = 3.0
+REPLAN_INTERVAL = 2.0
+
+stuck_time = 0.0
+last_replan_time = -REPLAN_INTERVAL
+
+replan_count = 0
+replan_failures = 0
+
+destination = route[-1].copy()
 
 # Robot state for visualization
 x, y = robot.pos
@@ -591,6 +798,9 @@ MIN_PEDESTRIANS = 0
 MAX_PEDESTRIANS = 100
 PEDESTRIAN_STEP = 5
 PEDESTRIAN_SPEED = 0.0
+
+crowd = Crowd(gt, route, NUM_PEDESTRIANS, speed=(PEDESTRIAN_SPEED, PEDESTRIAN_SPEED), seed=0)
+pedestrian_collision_checker = CollisionChecker(crowd.grid)
 
 # Simulation metrics
 elapsed_time = 0.0
@@ -617,6 +827,7 @@ main_rect = pygame.Rect(
     MAIN_WIDTH,
     MAIN_HEIGHT
 )
+follow_rect = pygame.Rect(FOLLOW_X, FOLLOW_Y, FOLLOW_SIZE, FOLLOW_SIZE)
 
 # Font for panel titles
 font = pygame.font.SysFont("Arial", 20)
@@ -676,46 +887,81 @@ while running:
                     MAX_ZOOM
                 )
 
-        # Start dragging
+        # Mouse click controls
         elif event.type == pygame.MOUSEBUTTONDOWN:
 
-            if event.button == 1:
+            click_pos = mouse_to_world(event.pos)
 
+            if click_pos is not None:
+                if main_rect.collidepoint(event.pos):
+                    selection_radius = max(PED_RADIUS, 6 * cell / (BASE_SCALE * zoom))
+                else:
+                    selection_radius = max(PED_RADIUS, 8 * cell / (BASE_SCALE * follow_zoom))
+
+                ped_index = find_pedestrian(click_pos, selection_radius)
+
+                if event.button == 1:
+                    # Add pedestrian
+                    if pygame.key.get_mods() & pygame.KMOD_SHIFT:
+                        if len(crowd) < MAX_PEDESTRIANS and valid_pedestrian_position(click_pos):
+                            crowd.add_pedestrian(click_pos)
+
+                    # Select pedestrian
+                    elif ped_index is not None:
+                        selected_pedestrian = ped_index
+
+                    # Pan main map only
+                    elif main_rect.collidepoint(event.pos):
+                        dragging = True
+                        follow_robot = False
+
+                # Remove pedestrian
+                elif event.button == 3:
+                    if ped_index is not None:
+                        crowd.remove_pedestrian(ped_index)
+                        selected_pedestrian = None
+
+            elif event.button == 1:
                 # Decrease pedestrian count
                 if minus_button.collidepoint(event.pos):
+                    selected_pedestrian = None
 
-                    NUM_PEDESTRIANS = max(
-                        MIN_PEDESTRIANS,
-                        NUM_PEDESTRIANS - PEDESTRIAN_STEP
-                    )
+                    for _ in range(min(PEDESTRIAN_STEP, len(crowd))):
+                        crowd.remove_pedestrian(len(crowd) - 1)
 
                 # Increase pedestrian count
                 elif plus_button.collidepoint(event.pos):
+                    added = 0
 
-                    NUM_PEDESTRIANS = min(
-                        MAX_PEDESTRIANS,
-                        NUM_PEDESTRIANS + PEDESTRIAN_STEP
-                    )
+                    for _ in range(100):
+                        if added >= PEDESTRIAN_STEP or len(crowd) >= MAX_PEDESTRIANS:
+                            break
 
-                # Drag campus map
-                elif main_rect.collidepoint(event.pos):
+                        position = crowd.candidates[crowd.rng.integers(len(crowd.candidates))]
 
-                    dragging = True
-                    follow_robot = False
+                        if valid_pedestrian_position(position):
+                            crowd.add_pedestrian(position, speed=PEDESTRIAN_SPEED)
+                            added += 1
+
+            NUM_PEDESTRIANS = len(crowd)
                     
         # Stop dragging
         elif event.type == pygame.MOUSEBUTTONUP:
-
             if event.button == 1:
                 dragging = False
+                selected_pedestrian = None
 
-        # Pan main camera
+        # Move pedestrian or pan map
         elif event.type == pygame.MOUSEMOTION:
 
-            if dragging:
+            if selected_pedestrian is not None:
+                new_position = mouse_to_world(event.pos)
 
+                if new_position is not None and valid_pedestrian_position(new_position):
+                    crowd.move_pedestrian(selected_pedestrian, new_position)
+
+            elif dragging:
                 dx, dy = event.rel
-
                 pixels_per_meter = BASE_SCALE * zoom / cell
 
                 camera_x -= dx / pixels_per_meter
@@ -728,6 +974,10 @@ while running:
             if event.key == pygame.K_ESCAPE:
                 running = False
 
+            # Toggle autonomous/manual driving
+            if event.key == pygame.K_SPACE:
+                autonomous = not autonomous
+
             # Toggle main camera following
             if event.key == pygame.K_f:
                 follow_robot = not follow_robot
@@ -739,23 +989,61 @@ while running:
                 camera_y = MAP_HEIGHT_M / 2
                 follow_robot = False
 
-    # Keyboard controls
-    keys = pygame.key.get_pressed()
+    # Robot motion commands
+    if autonomous:
 
-    v_cmd = 0.0
-    omega_cmd = 0.0
+        # Reference commands from Pure Pursuit
+        v_ref, omega_ref = controller.control(robot)
 
-    if keys[pygame.K_UP]:
-        v_cmd = V_MAX
+        # Detect pedestrians within sensor range
+        distances = np.linalg.norm(
+            crowd.pos - robot.pos,
+            axis=1
+        )
 
-    if keys[pygame.K_DOWN]:
-        v_cmd = -V_MAX
+        detected = distances <= 8.0
 
-    if keys[pygame.K_LEFT]:
-        omega_cmd = OMEGA_MAX
+        # Select safe motion commands
+        if controller.arrived or v_ref == 0.0:
+            local_planner.trajectories = []
+            local_planner.best_trajectory = None
+            v_cmd, omega_cmd = v_ref, omega_ref
 
-    if keys[pygame.K_RIGHT]:
-        omega_cmd = -OMEGA_MAX
+        else:
+
+            # Select a farther target for local planning
+            nearest = np.argmin(np.linalg.norm(route - robot.pos, axis=1))
+
+            target_distance = min(controller.arc[nearest] + 3.0, controller.arc[-1])
+
+            local_target = np.array([
+                np.interp(target_distance, controller.arc, route[:, 0]),
+                np.interp(target_distance, controller.arc, route[:, 1])
+            ])
+
+            v_cmd, omega_cmd = local_planner.control(
+                robot, local_target, v_ref, omega_ref,
+                crowd.pos[detected], crowd.vel[detected]
+            )
+
+    else:
+
+        keys = pygame.key.get_pressed()
+
+        v_cmd = 0.0
+        omega_cmd = 0.0
+
+        if keys[pygame.K_UP]:
+            v_cmd = V_MAX
+
+        if keys[pygame.K_DOWN]:
+            v_cmd = -V_MAX
+
+        if keys[pygame.K_LEFT]:
+            omega_cmd = OMEGA_MAX
+
+        if keys[pygame.K_RIGHT]:
+            omega_cmd = -OMEGA_MAX
 
     
     # Store previous robot state
@@ -764,15 +1052,25 @@ while running:
 
     # Limit large simulation time steps
     motion_dt = min(dt, 0.05)
+    crowd.step(motion_dt)
 
     # Update robot motion model
     robot.step(v_cmd, omega_cmd, motion_dt)
 
-    # Check proposed movement
-    blocked = collision_checker.is_collision(
+    # Check static obstacle collision
+    static_blocked = collision_checker.is_collision(
         robot.x,
         robot.y
     )
+
+    # Check pedestrian collision
+    pedestrian_blocked = collision_checker.is_pedestrian_collision(
+        robot.x,
+        robot.y,
+        crowd.pos
+    )
+
+    blocked = static_blocked or pedestrian_blocked
 
     # Reject movement if collision occurs
     if blocked:
@@ -793,16 +1091,60 @@ while running:
 
 
     # Track distance traveled
-    distance_traveled += np.linalg.norm(
-        robot.pos - previous_pos
-    )
+    distance_traveled += np.linalg.norm(robot.pos - previous_pos)
+
+    # Detect if the robot is stuck
+    if autonomous and not controller.arrived:
+        if abs(robot.v) < 0.05:
+            stuck_time += motion_dt
+        else:
+            stuck_time = 0.0
+    else:
+        stuck_time = 0.0
+
+    # Replan when the robot is stuck
+    if stuck_time >= STUCK_TIMEOUT and elapsed_time - last_replan_time >= REPLAN_INTERVAL:
+        last_replan_time = elapsed_time
+
+        # Detect nearby pedestrians
+        distances = np.linalg.norm(crowd.pos - robot.pos, axis=1)
+        detected = distances <= 8.0
+        obstacles = crowd.pos[detected]
+
+        print("Robot stuck. Replanning route...")
+
+        new_route = replan_route(robot, obstacles)
+
+        if new_route is not None:
+            route = new_route
+            controller = PurePursuit(route)
+
+            local_planner.trajectories = []
+            local_planner.best_trajectory = None
+
+            replan_count += 1
+            print("Replanning successful:", replan_count)
+
+        else:
+            replan_failures += 1
+            print("Replanning failed:", replan_failures)
+
+        stuck_time = 0.0
 
 
 
 
     # Update robot status
-    if blocked:
-        robot_status = "Blocked"
+    if pedestrian_blocked:
+        robot_status = "Pedestrian blocking"
+    elif static_blocked:
+        robot_status = "Blocked by obstacle"
+    elif autonomous and controller.arrived:
+        robot_status = "Delivered"
+    elif autonomous and stuck_time > 0.5:
+        robot_status = "Waiting / Replanning"
+    elif autonomous:
+        robot_status = "Autonomous"
     elif v > 0:
         robot_status = "Moving forward"
     elif v < 0:
@@ -837,6 +1179,13 @@ while running:
         zoom
     )
 
+    draw_pedestrians(
+        main_panel,
+        camera_x,
+        camera_y,
+        zoom
+    )
+    
     draw_robot(
         main_panel,
         camera_x,
@@ -860,6 +1209,21 @@ while running:
         follow_zoom
     )
 
+    # Draw candidate motion trajectories
+    draw_trajectories(
+        follow_panel,
+        x,
+        y,
+        follow_zoom
+    )
+
+    draw_pedestrians(
+        follow_panel,
+        x,
+        y,
+        follow_zoom
+    )
+    
     draw_robot(
         follow_panel,
         x,

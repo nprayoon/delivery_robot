@@ -43,6 +43,7 @@ from data_structures.grid import Grid2D, Point  # noqa: E402
 from data_structures.observer import Observer  # noqa: E402
 from data_structures.sensor import Sensor  # noqa: E402
 from mapper import Mapper  # noqa: E402
+from robot_model import ROBOT_RADIUS
 
 DEFAULT_MAP = HERE / 'maps' / 'cmu_campus.png'
 
@@ -284,22 +285,34 @@ SMOOTH_M = 2.0          # terrain smoothing before measuring slope (removes curb
 _PREPARED = {}
 
 
-def _prepare(grid, step_m, elevation, elev_res, smooth_m, max_grade):
+def _prepare(grid, step_m, elevation, elev_res, smooth_m, max_grade, agent_radius=ROBOT_RADIUS):
     """Coarse planning grid, cached per map and settings.
 
     Returns a dict with the drivable cells ('main'), their smoothed elevation
     ('z'), the edge penalty ('edge') and the coarse cell size ('res_c').
     """
-    key = (id(grid), step_m, id(elevation), elev_res, smooth_m, max_grade)
+    key = (id(grid), step_m, id(elevation), elev_res, smooth_m, max_grade, agent_radius)
     if key in _PREPARED:
         return _PREPARED[key]
 
     free = free_mask(grid).astype(np.uint8)
-    # Distance to the nearest non-free cell, in meters (used to stay centered)
-    clearance = cv2.distanceTransform(free, cv2.DIST_L2, 5) * grid.resolution
+
+    clearance = cv2.distanceTransform(
+        free,
+        cv2.DIST_L2,
+        cv2.DIST_MASK_PRECISE
+    ) * grid.resolution
+
     k = max(1, int(round(step_m / grid.resolution)))
+
     coarse = clearance[k // 2::k, k // 2::k]
-    ok = coarse > 0.3                       # at least 30 cm from the path edge
+
+    # Additional clearance for grid discretization
+    clearance_margin = 0.15
+
+    ok = coarse > agent_radius + clearance_margin
+
+    
     Hc, Wc = ok.shape
     res_c = k * grid.resolution
 
@@ -334,6 +347,12 @@ def _prepare(grid, step_m, elevation, elev_res, smooth_m, max_grade):
                         label[nr, nc] = lab
                         stack.append((nr, nc))
         sizes.append(count)
+
+    if len(sizes) == 1:
+        raise RuntimeError(
+            "No drivable cells for the requested clearance"
+        )
+
     main = label == int(np.argmax(sizes))
 
     prep = {'main': main, 'z': z, 'res_c': res_c,
@@ -352,7 +371,7 @@ def smooth_elevation(elevation, elev_res, smooth_m=SMOOTH_M):
 
 def plan_route(grid, start_xy, goal_xy, step_m=0.5, elevation=None, elev_res=1.0,
                climb_weight=CLIMB_WEIGHT, descent_weight=DESCENT_WEIGHT,
-               max_grade=MAX_GRADE, smooth_m=SMOOTH_M, obstacles=None, obstacle_radius=0.8):
+               max_grade=MAX_GRADE, smooth_m=SMOOTH_M, obstacles=None, obstacle_radius=0.8, agent_radius=ROBOT_RADIUS):
     """A* along the sidewalks from start to goal.
 
     Plans on a coarser copy of the grid (step_m per cell) to stay fast, on the
@@ -399,7 +418,7 @@ def plan_route(grid, start_xy, goal_xy, step_m=0.5, elevation=None, elev_res=1.0
                               obstacles=obstacles, obstacle_radius=obstacle_radius,
                               step_m=step_m, climb_weight=climb_weight,
                               descent_weight=descent_weight, max_grade=max_grade,
-                              smooth_m=smooth_m)
+                              smooth_m=smooth_m, agent_radius=agent_radius)
     return astar(problem)
 
 

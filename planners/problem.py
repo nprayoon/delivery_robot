@@ -48,8 +48,8 @@ class PlanningProblem:
     def __init__(self, grid, start_xy, goal_xy, elevation=None, elev_res=1.0,
                  obstacles=None, obstacle_radius=0.8, step_m=0.5,
                  climb_weight=cg.CLIMB_WEIGHT, descent_weight=cg.DESCENT_WEIGHT,
-                 max_grade=cg.MAX_GRADE, smooth_m=cg.SMOOTH_M):
-        prep = cg._prepare(grid, step_m, elevation, elev_res, smooth_m, max_grade)
+                 max_grade=cg.MAX_GRADE, smooth_m=cg.SMOOTH_M, agent_radius=cg.ROBOT_RADIUS):
+        prep = cg._prepare(grid, step_m, elevation, elev_res, smooth_m, max_grade, agent_radius=agent_radius)
         self.grid = grid
         self.res = prep['res_c']
         self.drivable = prep['main']

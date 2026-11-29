@@ -2,7 +2,7 @@ import numpy as np
 
 DT = 0.1
 
-ROBOT_RADIUS = 1.1
+ROBOT_RADIUS = 1.05
 
 V_MAX = 1.2
 A_MAX = 0.5
