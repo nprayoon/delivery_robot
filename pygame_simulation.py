@@ -40,6 +40,10 @@ BATCH_MODE = ARGS.batch
 BATCH_DT = 0.05
 BATCH_TIMEOUT = 400.0
 
+BATCH_OUTPUT_DIR = HERE / "results" / (
+    "batch_" + datetime.now().strftime("%Y%m%d_%H%M%S")
+)
+
 BATCH_PICKUP = ARGS.pickup or "Cohon University Center"
 BATCH_DROPOFF = ARGS.dropoff or "Warner Hall"
 
@@ -477,8 +481,11 @@ def save_performance_results():
     if results_saved:
         return
     
-    output_dir = HERE / "results"
-    output_dir.mkdir(exist_ok=True)
+    if BATCH_MODE:
+        output_dir = BATCH_OUTPUT_DIR
+    else:
+        output_dir = HERE / "results"
+    output_dir.mkdir(parents=True, exist_ok=True)
 
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
 
