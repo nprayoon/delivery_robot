@@ -34,8 +34,8 @@ from pedestrians import PED_RADIUS, Crowd
 HERE = Path(__file__).resolve().parent
 
 DT = 0.1                 # simulation step (s)
-V_MAX = 1.2              # robot top speed (m/s), a brisk walk
-A_MAX = 0.5              # robot acceleration / braking limit (m/s^2)
+V_MAX = 1.6              # robot top speed (m/s), about a sidewalk delivery robot's
+A_MAX = 1.0              # robot acceleration / braking limit (m/s^2)
 ROBOT_RADIUS = 0.35      # m (0.7 m across, about a sidewalk delivery robot)
 SENSOR_RANGE = 8.0       # robot sees pedestrians this far away (m)
 PASS_CLEARANCE = ROBOT_RADIUS + PED_RADIUS + 0.3   # center-to-center when passing (m)
@@ -85,8 +85,8 @@ def run(gt, elev, elev_res, route, goal_xy, crowd, max_time=None, record_every=2
     known_moving = np.zeros(len(crowd), dtype=bool)
 
     while t < max_time:
-        crowd.step(DT)
         pos = _at(path, arc, s)
+        crowd.step(DT, robot_pos=pos, robot_radius=ROBOT_RADIUS)
         ahead_end = min(s + SENSOR_RANGE, arc[-1])
         heading_pt = _at(path, arc, min(s + 0.5, arc[-1]))
         heading = heading_pt - pos

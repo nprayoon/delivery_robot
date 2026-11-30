@@ -15,6 +15,13 @@ class CollisionChecker:
 
     def is_collision(self, x, y, radius=ROBOT_RADIUS):
 
+        return self.overlap(x, y, radius) > 0
+
+    def overlap(self, x, y, radius=ROBOT_RADIUS):
+        """How many blocked 0.1 m cells the footprint covers (0 = no collision).
+        Bigger means deeper into a wall, so a move that lowers it is a move out
+        of a wall. Off the map counts as a very deep collision."""
+
         res = self.resolution
 
         # Find bounding box of robot footprint
@@ -31,7 +38,7 @@ class CollisionChecker:
             col_max >= self.width or
             row_max >= self.height
         ):
-            return True
+            return 10 ** 6
 
         # Extract nearby occupancy cells
         region = self.free[
@@ -59,8 +66,8 @@ class CollisionChecker:
             dy[:, None] ** 2
         ) <= radius ** 2
 
-        # Collision if footprint overlaps non-free cells
-        return bool(np.any(footprint & ~region))
+        # Blocked cells under the footprint
+        return int(np.count_nonzero(footprint & ~region))
 
     def is_pedestrian_collision(self, x, y, pedestrians):
 

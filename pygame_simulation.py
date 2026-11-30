@@ -7,8 +7,9 @@ from simulate import _background
 from robot_model import Robot, V_MAX, OMEGA_MAX, ROBOT_RADIUS
 from collision import CollisionChecker
 from controller import PurePursuit
+from route_smoothing import RouteSmoother
 from pedestrians import Crowd, PED_RADIUS
-from local_planner import LocalPlanner, PED_BUFFER
+from local_planner import LocalPlanner, PED_BUFFER, PREDICTION_TIME
 
 import csv
 import matplotlib.pyplot as plt
@@ -18,13 +19,29 @@ import os
 
 HERE = Path(__file__).resolve().parent
 
+# Command line:
+#   python pygame_simulation.py --from "Cohon University Center" --to "Warner Hall"
+#   python pygame_simulation.py --batch            (7 scenarios, no window)
+import argparse
+_parser = argparse.ArgumentParser(description="CMU delivery robot simulation")
+_parser.add_argument("--from", dest="pickup", default=None,
+                     help='pickup building (default: "Cohon University Center")')
+_parser.add_argument("--to", dest="dropoff", default=None,
+                     help='drop-off building (default: "Baker Hall"; '
+                          '"Warner Hall" in batch mode)')
+_parser.add_argument("--batch", action="store_true",
+                     help="run the 7 evaluation scenarios without a window")
+_parser.add_argument("--standing", action="store_true",
+                     help="pedestrians start standing still (default: walking; P toggles)")
+ARGS = _parser.parse_args()
+
 # Batch evaluation settings
-BATCH_MODE = "--batch" in sys.argv
+BATCH_MODE = ARGS.batch
 BATCH_DT = 0.05
 BATCH_TIMEOUT = 400.0
 
-BATCH_PICKUP = "Cohon University Center"
-BATCH_DROPOFF = "Warner Hall"
+BATCH_PICKUP = ARGS.pickup or "Cohon University Center"
+BATCH_DROPOFF = ARGS.dropoff or "Warner Hall"
 
 BATCH_SCENARIOS = [
     (0, False),
@@ -72,10 +89,12 @@ clock = pygame.time.Clock()
 # Load campus map
 gt, meta = cg.load_campus_grid()
 collision_checker = CollisionChecker(gt)
+route_smoother = RouteSmoother(gt)          # straightens A*'s grid staircase
 # Load campus elevation data
 elev, elev_res = cg.load_elevation()
 
 rgb, cell = _background(gt, cg.DEFAULT_MAP, step=1)
+map_rgb = rgb       # map picture with row 0 = south, for the saved path images
 
 # Convert to Pygame coordinates
 rgb = np.flipud(rgb)
@@ -139,7 +158,7 @@ follow_robot = False
 selected_pedestrian = None
 
 # Local camera field of view
-FOLLOW_VIEW_M = 30.0
+FOLLOW_VIEW_M = 12.0     # meters across; close enough to see the robot at true size
 
 follow_zoom = FOLLOW_SIZE * cell / (
     FOLLOW_VIEW_M * BASE_SCALE
@@ -400,6 +419,58 @@ def print_performance_summary():
     print(f"Building entrance error: {entrance_error:.3f} m")
     print("==========================================\n")
 
+def save_path_image(out_path):
+    """Save a picture of the delivery: the route A* first planned, the route
+    being followed at the end (if it was replanned), where the robot actually
+    drove, and where the pedestrians are."""
+
+    driven = np.asarray(path_history) if len(path_history) else robot.pos[None]
+    shown = np.vstack([initial_route, route, driven])
+    lo = np.maximum(shown.min(axis=0) - 20.0, 0.0)
+    hi = shown.max(axis=0) + 20.0
+
+    # Crop the map picture to that area (row 0 = south)
+    H, W = map_rgb.shape[:2]
+    c0, c1 = int(lo[0] / cell), min(W, int(np.ceil(hi[0] / cell)))
+    r0, r1 = int(lo[1] / cell), min(H, int(np.ceil(hi[1] / cell)))
+    crop = map_rgb[r0:r1, c0:c1]
+
+    fig, ax = plt.subplots(figsize=(9, 9))
+    ax.imshow(crop, origin="lower", interpolation="nearest",
+              extent=[c0 * cell, c1 * cell, r0 * cell, r1 * cell])
+
+    # Driven path wide underneath, planned routes thin on top, so both show
+    # even where the robot followed the route closely
+    ax.plot(*driven.T, color="#E8833A", lw=5, alpha=0.85, label="path the robot drove")
+    ax.plot(*initial_route.T, color="#2F6FB0", lw=1.6, ls="--", label="route as first planned")
+    if len(route) != len(initial_route) or not np.allclose(route, initial_route):
+        ax.plot(*route.T, color="#14213D", lw=1.6, ls=":", label="route at the end (replanned)")
+
+    if len(crowd):
+        ax.scatter(*crowd.pos.T, s=14, color="#9B41D2", edgecolors="black",
+                   linewidths=0.5, zorder=4, label=f"pedestrians ({len(crowd)}) at the end")
+
+    ax.plot(*initial_route[0], "o", color="#2BB673", ms=11, mec="white", mew=1.5,
+            label=f"pickup: {start['building']}")
+    ax.plot(*destination, "*", color="#E63946", ms=18, mec="white", mew=1,
+            label=f"drop-off: {goal['building']}")
+    ax.plot(*robot.pos, "s", color="#E8833A", ms=8, mec="black", mew=1, label="robot at the end")
+
+    outcome = (f"delivered in {delivery_time:.0f} s" if delivery_completed
+               else f"not delivered ({elapsed_time:.0f} s)")
+    ax.set_title(f"{start['building']} to {goal['building']}: {outcome}, "
+                 f"{distance_traveled:.0f} m driven")
+    ax.set_xlim(lo[0], hi[0])
+    ax.set_ylim(lo[1], hi[1])
+    ax.set_aspect("equal")
+    ax.set_xlabel("x (m)")
+    ax.set_ylabel("y (m)")
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.08), ncol=2, frameon=False,
+              fontsize=9)
+    fig.savefig(out_path, dpi=150, bbox_inches="tight")
+    plt.close(fig)
+
+
 def save_performance_results():
     global results_saved
     
@@ -445,8 +516,13 @@ def save_performance_results():
     fig.savefig(graph_path, dpi=200)
     plt.close(fig)
 
+    # Picture of the route and the path driven
+    path_image = output_dir / f"delivery_{timestamp}_path.png"
+    save_path_image(path_image)
+
     print("Performance data saved:", csv_path)
     print("Performance graphs saved:", graph_path)
+    print("Path picture saved:", path_image)
 
     # Save overall delivery performance
     summary_path = output_dir / "delivery_summary.csv"
@@ -499,6 +575,7 @@ def start_delivery(pickup, dropoff):
     global previous_blocked, previous_near_miss
     global delivery_completed, delivery_time
     global time_history, distance_history, speed_history, remaining_distance_history
+    global path_history, initial_route
     global results_saved
 
     if pickup == dropoff:
@@ -533,7 +610,7 @@ def start_delivery(pickup, dropoff):
 
     # Update delivery route
     start, goal = new_start, new_goal
-    route = new_route
+    route = route_smoother.smooth(new_route)
     destination = route[-1].copy()
     route_length = np.sum(np.linalg.norm(np.diff(route, axis=0), axis=1))
 
@@ -542,7 +619,7 @@ def start_delivery(pickup, dropoff):
     initial_theta = np.arctan2(direction[1], direction[0])
 
     robot = Robot(route[0][0], route[0][1], initial_theta)
-    controller = PurePursuit(route)
+    controller = PurePursuit(route, line_clear=route_smoother.body_clear)
 
     # Clear previous motion trajectories
     local_planner.trajectories = []
@@ -584,6 +661,8 @@ def start_delivery(pickup, dropoff):
     distance_history = []
     speed_history = []
     remaining_distance_history = []
+    path_history = []                 # where the robot actually drove
+    initial_route = route.copy()      # the route as first planned
 
     # Reset motion commands
     cached_v_cmd = 0.0
@@ -616,15 +695,52 @@ def start_batch_trial(index):
 
     return start_delivery(BATCH_PICKUP, BATCH_DROPOFF)
 
+NO_BACKTRACK_M = 15.0      # m of sidewalk just driven that a replan may not use
+BACKTRACK_ANGLE = np.radians(100)   # a new route starting this far from "ahead" turns back
+
+
+def route_behind(robot):
+    """Points covering the sidewalk the robot just drove along (from 1.5 m to
+    NO_BACKTRACK_M behind it on the current route), across the path's width,
+    so A* treats it as blocked and can't plan a route back the way it came."""
+    s = controller.progress_arc()
+    behind = np.arange(max(s - NO_BACKTRACK_M, 0.0), s - 1.5, 0.5)
+    if len(behind) == 0:
+        return np.empty((0, 2))
+    pts = controller.points_at(behind)
+    # Direction of the route at each point, to spread points across the path
+    ahead = controller.points_at(behind + 0.5)
+    d = ahead - pts
+    d /= np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-9)
+    side = np.c_[-d[:, 1], d[:, 0]]
+    return np.vstack([pts + k * side for k in (-1.6, -0.8, 0.0, 0.8, 1.6)])
+
+
+def turns_back(robot, new_route):
+    """True if new_route starts by heading back the way the robot came."""
+    s = controller.progress_arc()
+    forward = controller.points_at(np.array([s + 2.0]))[0] - controller.points_at(np.array([s]))[0]
+    arc = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(new_route, axis=0), axis=1))]
+    k = min(np.searchsorted(arc, 3.0), len(new_route) - 1)
+    first = new_route[k] - robot.pos
+    if np.linalg.norm(forward) < 1e-6 or np.linalg.norm(first) < 1e-6:
+        return False
+    cos = forward @ first / (np.linalg.norm(forward) * np.linalg.norm(first))
+    return cos < np.cos(BACKTRACK_ANGLE)
+
+
 def replan_route(robot, obstacles):
     obstacle_radius = ROBOT_RADIUS + PED_RADIUS + PED_BUFFER
+
+    # The people in the way, plus the sidewalk just driven: never plan back
+    blocked = np.vstack([np.asarray(obstacles).reshape(-1, 2), route_behind(robot)])
 
     try:
         new_route = cg.plan_route(
             gt, robot.pos, destination,
             step_m=PLANNING_STEP,
             elevation=elev, elev_res=elev_res,
-            obstacles=obstacles,
+            obstacles=blocked,
             obstacle_radius=obstacle_radius
         )
 
@@ -633,6 +749,12 @@ def replan_route(robot, obstacles):
 
         # Ensure the destination has not changed
         if np.linalg.norm(new_route[-1] - destination) > PLANNING_STEP:
+            return None
+
+        # Still heads back the way it came (e.g. around the blocked stretch):
+        # don't take it; the robot waits and tries again instead
+        if turns_back(robot, new_route):
+            print("Replan rejected: it would turn back")
             return None
 
         return new_route
@@ -712,11 +834,12 @@ def draw_pedestrians(surface, cam_x, cam_y, cam_zoom):
 
     pixels_per_meter = BASE_SCALE * cam_zoom / cell
 
-    # Pedestrian display size
+    # Pedestrians drawn at their real size, with a small minimum so they stay
+    # visible when zoomed out
     if surface is main_panel:
-        radius = max(5, round(PED_RADIUS * pixels_per_meter))
+        radius = max(2, round(PED_RADIUS * pixels_per_meter))
     else:
-        radius = max(11, round(PED_RADIUS * pixels_per_meter))
+        radius = max(3, round(PED_RADIUS * pixels_per_meter))
     
 
     for ped_x, ped_y in crowd.pos:
@@ -735,7 +858,7 @@ def draw_pedestrians(surface, cam_x, cam_y, cam_zoom):
         fill_color = (155, 65, 210)
 
         pygame.draw.circle(surface, fill_color, ped_px, radius)
-        pygame.draw.circle(surface, outline_color, ped_px, radius, 2)
+        pygame.draw.circle(surface, outline_color, ped_px, radius, 1 if radius < 6 else 2)
 
 def draw_robot(surface, cam_x, cam_y, cam_zoom):
 
@@ -766,17 +889,18 @@ def draw_robot(surface, cam_x, cam_y, cam_zoom):
         1
     )
 
-     # Determine robot display size
-    if surface is main_panel:
-        robot_size = MAIN_ROBOT_SIZE
-    else:
-        robot_size = FOLLOW_ROBOT_SIZE
-
+    # Robot drawn at its real size: the picture's longer side = the robot's
+    # diameter, with a minimum so it stays visible (on the zoomed-out campus
+    # map it's an icon, bigger than true size, until you zoom in)
+    min_px = 14 if surface is main_panel else 10
+    robot_length = max(min_px, round(2 * ROBOT_RADIUS * pixels_per_meter))
+    img_w, img_h = robot_img.get_size()
+    robot_width = max(1, round(robot_length * img_h / img_w))
 
     # Resize robot image
     scaled_robot = pygame.transform.smoothscale(
         robot_img,
-        (robot_size, robot_size)
+        (robot_length, robot_width)
     )
 
     # Rotate robot according to heading
@@ -1044,9 +1168,9 @@ def draw_information():
 entrances = cg.load_entrances()
 building_names = sorted(set(entrance["building"] for entrance in entrances))
 
-# Default delivery locations
-PICKUP = "Cohon University Center"
-DROPOFF = "Baker Hall"
+# Delivery locations: from --from/--to, else these defaults
+PICKUP = ARGS.pickup or "Cohon University Center"
+DROPOFF = ARGS.dropoff or "Baker Hall"
 
 # Select delivery locations
 selected_pickup = PICKUP
@@ -1077,6 +1201,7 @@ route = cg.plan_route(
     elevation=elev,
     elev_res=elev_res
 )
+route = route_smoother.smooth(route)
 
 # Calculate total planned route distance
 route_length = np.sum(
@@ -1124,7 +1249,7 @@ print(
     collision_checker.is_collision(robot.x, robot.y)
 )
 
-controller = PurePursuit(route)
+controller = PurePursuit(route, line_clear=route_smoother.body_clear)
 local_planner = LocalPlanner(collision_checker)
 # Local planner update settings
 LOCAL_PLAN_INTERVAL = 0.1
@@ -1164,12 +1289,12 @@ NUM_PEDESTRIANS = 20
 MIN_PEDESTRIANS = 0
 MAX_PEDESTRIANS = 100
 PEDESTRIAN_STEP = 5
-PEDESTRIAN_SPEED = 0.0
 PEDESTRIAN_MIN_SPEED = 0.8
 PEDESTRIAN_MAX_SPEED = 1.5
-moving_pedestrians = False
+moving_pedestrians = not ARGS.standing     # walking unless --standing (P toggles)
 
-crowd = Crowd(gt, route, NUM_PEDESTRIANS, speed=(PEDESTRIAN_SPEED, PEDESTRIAN_SPEED), seed=0)
+speed_range = (PEDESTRIAN_MIN_SPEED, PEDESTRIAN_MAX_SPEED) if moving_pedestrians else (0.0, 0.0)
+crowd = Crowd(gt, route, NUM_PEDESTRIANS, speed=speed_range, seed=0)
 pedestrian_collision_checker = CollisionChecker(crowd.grid)
 
 # Simulation metrics
@@ -1195,6 +1320,8 @@ time_history = []
 distance_history = []
 speed_history = []
 remaining_distance_history = []
+path_history = []                 # where the robot actually drove
+initial_route = route.copy()      # the route as first planned
 
 print("Starting building:", start["building"])
 print("Robot position:", x, y)
@@ -1500,8 +1627,11 @@ while running:
                 detected = distances <= 8.0
 
                 # Select local planning target
-                nearest = np.argmin(np.linalg.norm(route - robot.pos, axis=1))
-                target_distance = min(controller.arc[nearest] + 3.0, controller.arc[-1])
+                nearest = controller.progress      # forward-only progress along the route
+                # As far ahead as the robot could drive within the planner's horizon,
+                # so full speed scores best on a clear sidewalk
+                target_distance = min(controller.arc[nearest] + max(3.0, v_ref * PREDICTION_TIME),
+                                      controller.arc[-1])
 
                 local_target = np.array([
                     np.interp(target_distance, controller.arc, route[:, 0]),
@@ -1510,7 +1640,8 @@ while running:
 
                 cached_v_cmd, cached_omega_cmd = local_planner.control(
                     robot, local_target, v_ref, omega_ref,
-                    crowd.pos[detected], crowd.vel[detected]
+                    crowd.pos[detected], crowd.vel[detected],
+                    follower=controller
                 )
 
             v_cmd = cached_v_cmd
@@ -1555,7 +1686,7 @@ while running:
 
         # Update pedestrian movement
         if motion_dt > 0:
-            crowd.step(motion_dt)
+            crowd.step(motion_dt, robot_pos=robot.pos, robot_radius=ROBOT_RADIUS)
 
         # Restore selected pedestrian's walking speed
         if selected_pedestrian is not None:
@@ -1573,30 +1704,35 @@ while running:
         # Update robot motion model
         robot.step(v_cmd, omega_cmd, motion_dt)
 
-        # Check static obstacle collision
-        static_blocked = collision_checker.is_collision(
-            robot.x,
-            robot.y
+        # Check static obstacle collision: a move into a wall is blocked, but
+        # a move that gets the robot further out of one is allowed
+        new_overlap = collision_checker.overlap(robot.x, robot.y)
+        static_blocked = (
+            new_overlap > 0
+            and new_overlap >= collision_checker.overlap(*previous_pos)
         )
 
-        # Check pedestrian collision
-        pedestrian_blocked = collision_checker.is_pedestrian_collision(
-            robot.x,
-            robot.y,
-            crowd.pos
-        )
+        # Check pedestrian collision: blocked only if the robot gets closer to
+        # someone it is touching (moving away from them is allowed)
+        pedestrian_blocked = False
+        if len(crowd.pos) > 0:
+            touch = ROBOT_RADIUS + PED_RADIUS
+            d_new = np.linalg.norm(crowd.pos - robot.pos, axis=1)
+            d_old = np.linalg.norm(crowd.pos - previous_pos, axis=1)
+            pedestrian_blocked = bool(np.any((d_new <= touch) & (d_new < d_old)))
 
         blocked = static_blocked or pedestrian_blocked
 
         # Reject movement if collision occurs
         if blocked:
 
+            # Undo the move but keep the turn: the robot's footprint is a
+            # circle, so turning on the spot can't hit anything, and it lets a
+            # blocked robot turn away instead of repeating the same move
             robot.x = previous_pos[0]
             robot.y = previous_pos[1]
-            robot.theta = previous_theta
 
             robot.v = 0.0
-            robot.omega = 0.0
 
         # Retrieve updated robot state
         x, y = robot.pos
@@ -1640,7 +1776,7 @@ while running:
                 stopped_time += motion_dt
 
             # Calculate remaining route distance
-            nearest = np.argmin(np.linalg.norm(route - robot.pos, axis=1))
+            nearest = controller.progress      # forward-only progress along the route
             remaining_distance = controller.arc[-1] - controller.arc[nearest]
             remaining_distance += np.linalg.norm(route[nearest] - robot.pos)
 
@@ -1649,6 +1785,7 @@ while running:
             distance_history.append(distance_traveled)
             speed_history.append(abs(robot.v))
             remaining_distance_history.append(remaining_distance)
+            path_history.append(robot.pos.copy())
 
             # Record successful delivery
             if autonomous and controller.arrived:
@@ -1680,8 +1817,8 @@ while running:
             new_route = replan_route(robot, obstacles)
 
             if new_route is not None:
-                route = new_route
-                controller = PurePursuit(route)
+                route = route_smoother.smooth(new_route)
+                controller = PurePursuit(route, line_clear=route_smoother.body_clear)
 
                 local_plan_timer = LOCAL_PLAN_INTERVAL
                 cached_v_cmd = 0.0

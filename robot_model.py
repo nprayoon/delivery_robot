@@ -4,11 +4,11 @@ DT = 0.1
 
 ROBOT_RADIUS = 0.5
 
-V_MAX = 1.2
-A_MAX = 0.5
+V_MAX = 1.6
+A_MAX = 1.0
 
 OMEGA_MAX = 1.5
-ALPHA_MAX = 2.0
+ALPHA_MAX = 1.0      # rad/s^2: how fast the turn rate can change (gentle turns)
 
 class Robot:
 
