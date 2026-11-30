@@ -25,6 +25,10 @@ FOLLOW_SCALES = (1.0, 0.75, 0.5, 0.25)
 
 # When no candidate is safe for the whole horizon
 MIN_SAFE_TIME = 0.5      # s: below this, don't drive at all; turn toward the target
+CREEP_SAFE_TIME = 1.0    # s: creep forward if some move stays safe this long...
+REVERSE_SPEED = -0.3     # m/s: ...otherwise try backing away from the wall at this speed
+REVERSE_TIME = 1.0       # s: length of the reverse moves tried
+ROOM_RADIUS = ROBOT_RADIUS + 0.6   # m: how far around the robot "room" is measured
 FALLBACK_SPEED = 0.5     # drive the longest-safe candidate at this fraction of its speed
 TURN_GAIN = 2.0          # turn-in-place rate per radian of heading error
 WAIT_FOR_PEOPLE_M = 3.0  # m: with someone this close, wait instead of creeping
@@ -128,6 +132,29 @@ class LocalPlanner:
                 best_gap = np.maximum(best_gap, gap)
 
         return len(trajectory)
+
+    def _back_off(self, robot, pedestrians, pedestrian_velocities):
+        """A short reverse move that stays safe and ends with the most room
+        around the robot, or None if no reverse move is safe.
+
+        "Room" is measured as how many blocked cells lie within ROOM_RADIUS of
+        the end point (fewer = more open)."""
+        best = None
+        for omega_cmd in np.linspace(-OMEGA_MAX, OMEGA_MAX, 7):
+            trajectory = self.predict_trajectory(robot, REVERSE_SPEED, omega_cmd)
+            trajectory = trajectory[:int(round(REVERSE_TIME / PREDICTION_DT)) + 1]
+            if self.safe_steps(trajectory, pedestrians,
+                               pedestrian_velocities) < len(trajectory):
+                continue
+            end = trajectory[-1]
+            crowding = self.collision_checker.overlap(end[0], end[1], ROOM_RADIUS)
+            key = (crowding, abs(omega_cmd))          # most room, then least turning
+            if best is None or key < best[0]:
+                best = (key, omega_cmd, trajectory)
+        if best is None:
+            return None
+        self.best_trajectory = best[2]
+        return REVERSE_SPEED, best[1]
 
     def is_safe(self, trajectory, pedestrians, pedestrian_velocities):
 
@@ -259,8 +286,19 @@ class LocalPlanner:
                 return 0.0, 0.0
 
         # Otherwise don't freeze. Drive slowly along the candidate that stays
-        # safe longest, if that is long enough...
+        # safe longest, if it stays safe for a good while...
         n_safe, _, v_cmd, omega_cmd, trajectory = longest
+        if n_safe * PREDICTION_DT >= CREEP_SAFE_TIME:
+            self.best_trajectory = trajectory
+            return FALLBACK_SPEED * v_cmd, omega_cmd
+
+        # ...or back away: pressed against a wall or corner, every forward move
+        # scrapes it, so reverse a little into the open, toward the most room
+        backing = self._back_off(robot, pedestrians, pedestrian_velocities)
+        if backing is not None:
+            return backing
+
+        # ...or creep forward along a shorter safe stretch
         if n_safe * PREDICTION_DT >= MIN_SAFE_TIME:
             self.best_trajectory = trajectory
             return FALLBACK_SPEED * v_cmd, omega_cmd
