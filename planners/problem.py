@@ -2,7 +2,8 @@
 
 The robot must drive from a start point to a goal point on CMU's sidewalks:
 
-- only on drivable ground: sidewalk cells at least 30 cm from the edge, no
+- only on drivable ground: sidewalk cells at least the robot's radius + 15 cm
+  from the edge, no
   stairs, and in the one big connected piece of sidewalk the robot can reach;
 - never up or down a slope steeper than MAX_GRADE (20%);
 - keeping obstacle_radius meters (center to center) from any obstacle, such
@@ -11,7 +12,9 @@ The robot must drive from a start point to a goal point on CMU's sidewalks:
 Among all such paths, a cheaper one is better. The cost of driving straight
 from point a to point b (horizontal length L meters, height change dz) is
 
-    L * (1 + edge penalty)                         distance; keep off the edge
+    L * (1 + edge penalty)                         distance; prefer the middle
+                                                   (penalty CENTER_WEIGHT at the edge,
+                                                   0 at CENTER_M = 2 m from it)
     + L * STEEP_WEIGHT * (grade - RAMP_GRADE)      only for grades over 8.3%
     + CLIMB_WEIGHT * (meters climbed)
     + DESCENT_WEIGHT * (meters descended)
@@ -29,6 +32,11 @@ import numpy as np
 
 import campus_grid as cg
 
+# Cost of driving near people (planning around pedestrians without walls)
+PEOPLE_COST = 6.0          # extra cost per meter driven when touching a person
+PEOPLE_COST_SCALE = 0.7    # m: how quickly it fades with distance from them
+PEOPLE_COST_RANGE = 3.0    # m: no cost beyond this
+
 
 class PlanningProblem:
     """A start, a goal, the map and the rules. Planners read it; they never change it.
@@ -38,7 +46,8 @@ class PlanningProblem:
         drivable: (H, W) bool, cells the robot may drive on (ignoring obstacles)
         blocked: (H, W) bool, cells too close to an obstacle (all False if none)
         z: (H, W) ground elevation of each cell in meters (smoothed; zeros if none)
-        edge: (H, W) extra cost factor near the sidewalk edge (0 to CENTER_WEIGHT)
+        edge: (H, W) extra cost factor for being off-center (CENTER_WEIGHT at the
+            edge, falling to 0 at CENTER_M from it)
         start, goal: (row, col) cells; start_xy, goal_xy: their centers in meters
         requested_start_xy, requested_goal_xy: the points asked for (doors); start
             and goal are the nearest cells the robot can actually drive to
@@ -48,13 +57,22 @@ class PlanningProblem:
     def __init__(self, grid, start_xy, goal_xy, elevation=None, elev_res=1.0,
                  obstacles=None, obstacle_radius=0.8, step_m=0.5,
                  climb_weight=cg.CLIMB_WEIGHT, descent_weight=cg.DESCENT_WEIGHT,
-                 max_grade=cg.MAX_GRADE, smooth_m=cg.SMOOTH_M, agent_radius=cg.ROBOT_RADIUS):
+                 max_grade=cg.MAX_GRADE, smooth_m=cg.SMOOTH_M, agent_radius=cg.ROBOT_RADIUS,
+                 people=None, people_contact=0.75):
+        """people: (k, 2) positions of pedestrians. Unlike obstacles (walls the
+        route can't cross), people only make nearby cells more expensive, so a
+        route goes around them when there is room and squeezes past when there
+        isn't. people_contact: center distance at which the robot touches one."""
         prep = cg._prepare(grid, step_m, elevation, elev_res, smooth_m, max_grade, agent_radius=agent_radius)
         self.grid = grid
         self.res = prep['res_c']
         self.drivable = prep['main']
         self.z = prep['z']
         self.edge = prep['edge']
+        self.people = np.empty((0, 2)) if people is None else np.atleast_2d(people)
+        if len(self.people):
+            # A copy: prep is cached and shared with other problems
+            self.edge = self.edge + self._people_cost(self.people, people_contact)
         self.uses_elevation = elevation is not None
         self.climb_weight = climb_weight if self.uses_elevation else 0.0
         self.descent_weight = descent_weight if self.uses_elevation else 0.0
@@ -67,6 +85,10 @@ class PlanningProblem:
         self.start = self._nearest_drivable(start_xy)
         self.goal = self._nearest_drivable(goal_xy)
         self.blocked = self._block(self.obstacles, obstacle_radius)
+        if len(self.people):
+            # The robot can't drive through a person: only cells where it would
+            # touch one are blocked; everything beyond is just more expensive
+            self.blocked |= self._block(self.people, people_contact)
         self.blocked[self.start] = self.blocked[self.goal] = False   # never block the ends
         self.start_xy = self.xy_of(self.start)
         self.goal_xy = self.xy_of(self.goal)
@@ -206,6 +228,27 @@ class PlanningProblem:
         d = ((cc + 0.5) * self.res - xy[0]) ** 2 + ((rr + 0.5) * self.res - xy[1]) ** 2
         i = int(np.argmin(d))
         return int(rr[i]), int(cc[i])
+
+    def _people_cost(self, people, contact):
+        """Extra cost per meter driven in each cell for being near people:
+        PEOPLE_COST at touching distance, falling off over PEOPLE_COST_SCALE
+        meters, ignored beyond PEOPLE_COST_RANGE. Never infinite: people are
+        not walls."""
+        cost = np.zeros(self.drivable.shape)
+        H, W = cost.shape
+        reach = int(np.ceil(PEOPLE_COST_RANGE / self.res))
+        offs = np.arange(-reach, reach + 1)
+        for ox, oy in people:
+            c0, r0 = int(ox / self.res), int(oy / self.res)
+            rows = np.clip(r0 + offs, 0, H - 1)
+            cols = np.clip(c0 + offs, 0, W - 1)
+            d = np.hypot((cols[None, :] + 0.5) * self.res - ox,
+                         (rows[:, None] + 0.5) * self.res - oy)
+            near = PEOPLE_COST * np.exp(-np.maximum(d - contact, 0.0) / PEOPLE_COST_SCALE)
+            near[d > PEOPLE_COST_RANGE] = 0.0
+            block = cost[np.ix_(rows, cols)]
+            cost[np.ix_(rows, cols)] = np.maximum(block, near)     # nearest person counts
+        return cost
 
     def _block(self, obstacles, radius):
         blocked = np.zeros(self.drivable.shape, dtype=bool)

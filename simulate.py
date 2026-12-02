@@ -86,11 +86,11 @@ def run(gt, elev, elev_res, route, goal_xy, crowd, max_time=None, record_every=2
 
     while t < max_time:
         pos = _at(path, arc, s)
-        crowd.step(DT, robot_pos=pos, robot_radius=ROBOT_RADIUS)
-        ahead_end = min(s + SENSOR_RANGE, arc[-1])
         heading_pt = _at(path, arc, min(s + 0.5, arc[-1]))
         heading = heading_pt - pos
         heading = heading / (np.linalg.norm(heading) + 1e-9)
+        crowd.step(DT, robot_pos=pos, robot_radius=ROBOT_RADIUS, robot_vel=v * heading)
+        ahead_end = min(s + SENSOR_RANGE, arc[-1])
 
         rel = crowd.pos - pos
         dist = np.linalg.norm(rel, axis=1)

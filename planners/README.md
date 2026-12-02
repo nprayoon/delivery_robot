@@ -15,12 +15,13 @@ The route-planning part of the delivery robot, split out from `campus_grid.py`.
 The robot drives from a start door to a goal door on CMU's sidewalks.
 
 - **Coordinates:** meters from the map's south-west corner, x east, y north. Internally a grid of 0.5 m cells indexed `(row, col)`, row 0 at the south edge.
-- **Where it may drive:** sidewalk cells at least 30 cm from the edge, no stairs, inside the one connected piece of sidewalk the robot can reach (`problem.drivable`), and at least `obstacle_radius` from any obstacle such as a pedestrian (`problem.blocked`).
+- **Where it may drive:** sidewalk cells at least the robot's radius + 15 cm from the edge, no stairs, inside the one connected piece of sidewalk the robot can reach (`problem.drivable`), and at least `obstacle_radius` from any obstacle such as a pedestrian (`problem.blocked`).
 - **Slopes:** never steeper than 20%.
 - **Cost** of driving straight a distance L with height change dz:
 
   ```
-  L * (1 + edge penalty)                        distance, plus extra near the sidewalk edge
+  L * (1 + edge penalty)                        distance, plus extra the closer to the edge
+                                                (1.0 at the edge, 0 in the middle, 2 m from it)
   + L * STEEP_WEIGHT * (grade - 8.3%)           only on slopes steeper than a legal ramp
   + CLIMB_WEIGHT * meters climbed
   + DESCENT_WEIGHT * meters descended

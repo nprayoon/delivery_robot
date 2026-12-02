@@ -15,9 +15,16 @@ PREDICTION_TIME = 2.0    # s: how far ahead each candidate is simulated. Short
                          # enough that a candidate fits on a bending sidewalk
 PREDICTION_DT = 0.1
 
-PED_BUFFER = 0.1
+PED_BUFFER = 0.1         # extra room used when replanning around people
 
 SMOOTHNESS_WEIGHT = 0.6  # cost per rad/s of change from the current turn rate
+
+# People are a cost, not walls: only actually touching someone is forbidden.
+# Passing close costs PEOPLE_WEIGHT at touching distance, fading over
+# PEOPLE_SCALE meters, so the robot leaves room when it can and squeezes past
+# when it must.
+PEOPLE_WEIGHT = 3.0
+PEOPLE_SCALE = 0.7       # m
 
 # Route-following candidates: simulate the path follower itself at these
 # fractions of its speed, so at least some candidates bend with the sidewalk
@@ -101,10 +108,12 @@ class LocalPlanner:
 
         A point is unsafe only if it is worse than where the robot already is:
         deeper into a wall than the least it has been so far, or closer to a
-        person it is already too close to. So if the robot starts out touching a
-        wall or a person, moving away from them still counts as safe."""
+        person it is already touching. So if the robot starts out touching a
+        wall or a person, moving away from them still counts as safe. Coming
+        close to people without touching is allowed here; people_cost makes
+        it expensive instead."""
 
-        min_clearance = ROBOT_RADIUS + PED_RADIUS + PED_BUFFER
+        min_clearance = ROBOT_RADIUS + PED_RADIUS          # touching
 
         best_overlap = self.collision_checker.overlap(*trajectory[0])
         best_gap = None
@@ -132,6 +141,19 @@ class LocalPlanner:
                 best_gap = np.maximum(best_gap, gap)
 
         return len(trajectory)
+
+    def people_cost(self, trajectory, pedestrians, pedestrian_velocities):
+        """Cost of how close a trajectory comes to people (where they will be at
+        each moment): averaged over time, PEOPLE_WEIGHT per person at touching
+        distance, fading over PEOPLE_SCALE meters beyond it."""
+        if len(pedestrians) == 0:
+            return 0.0
+        t = np.arange(len(trajectory))[:, None, None] * PREDICTION_DT
+        predicted = pedestrians[None, :, :] + pedestrian_velocities[None, :, :] * t
+        gap = np.linalg.norm(predicted - trajectory[:, None, :], axis=2)
+        gap -= ROBOT_RADIUS + PED_RADIUS                       # 0 = touching
+        closeness = np.exp(-np.maximum(gap, 0.0) / PEOPLE_SCALE)
+        return float(PEOPLE_WEIGHT * closeness.sum(axis=1).mean())
 
     def _back_off(self, robot, pedestrians, pedestrian_velocities):
         """A short reverse move that stays safe and ends with the most room
@@ -251,11 +273,19 @@ class LocalPlanner:
                 omega_cmd - robot.omega
             )
 
+            # Keep a comfortable distance from people (not a wall: a cost)
+            people_cost = self.people_cost(
+                trajectory[:max(n_safe, 1)],
+                pedestrians,
+                pedestrian_velocities
+            )
+
             cost = (
                 2.0 * target_cost
                 + 1.0 * speed_cost
                 + 0.3 * steering_cost
                 + SMOOTHNESS_WEIGHT * smoothness_cost
+                + people_cost
             )
 
             if v_cmd > 0 and (n_safe > longest[0]

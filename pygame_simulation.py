@@ -737,18 +737,21 @@ def turns_back(robot, new_route):
 
 
 def replan_route(robot, obstacles):
-    obstacle_radius = ROBOT_RADIUS + PED_RADIUS + PED_BUFFER
+    """New route to the destination around the people seen (obstacles).
 
-    # The people in the way, plus the sidewalk just driven: never plan back
-    blocked = np.vstack([np.asarray(obstacles).reshape(-1, 2), route_behind(robot)])
+    People are a cost, not walls: the route avoids them when there is room
+    and squeezes past when there isn't, so a crowd never closes the sidewalk.
+    Only the stretch just driven is a wall, so the route never turns back."""
+    obstacle_radius = ROBOT_RADIUS + PED_RADIUS + PED_BUFFER
 
     try:
         new_route = cg.plan_route(
             gt, robot.pos, destination,
             step_m=PLANNING_STEP,
             elevation=elev, elev_res=elev_res,
-            obstacles=blocked,
-            obstacle_radius=obstacle_radius
+            obstacles=route_behind(robot),
+            obstacle_radius=obstacle_radius,
+            people=np.asarray(obstacles).reshape(-1, 2)
         )
 
         if new_route is None or len(new_route) < 2:
@@ -1693,7 +1696,8 @@ while running:
 
         # Update pedestrian movement
         if motion_dt > 0:
-            crowd.step(motion_dt, robot_pos=robot.pos, robot_radius=ROBOT_RADIUS)
+            crowd.step(motion_dt, robot_pos=robot.pos, robot_radius=ROBOT_RADIUS,
+                       robot_vel=robot.v * robot.heading)
 
         # Restore selected pedestrian's walking speed
         if selected_pedestrian is not None:

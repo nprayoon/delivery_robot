@@ -18,8 +18,9 @@ from robot_model import ROBOT_RADIUS
 
 SAMPLE_M = 0.1          # check the robot fits every 0.1 m along a line
 MAX_SHORTCUT_M = 20.0   # never replace more than 20 m of route with one segment
-MARGIN_M = 0.3          # room kept from walls along a shortcut, so cutting a
-                        # corner a little while following it doesn't hit the wall
+MARGIN_M = 0.6          # room kept from walls along a shortcut, so shortcuts and
+                        # rounded corners stay near the middle of the path (A*
+                        # prefers the middle) and cutting a corner doesn't hit a wall
 CORNER_CUTS = (2.0, 1.0, 0.5)   # m: how far each rounding pass cuts into a corner
 
 

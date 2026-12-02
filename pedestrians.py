@@ -22,8 +22,14 @@ PED_RADIUS = 0.25       # meters (a person seen from above)
 RELAX_TIME = 0.5        # s: how quickly a person gets back to their preferred velocity
 PEOPLE_A = 2.0          # m/s^2: push between two people when they touch
 PEOPLE_B = 0.3          # m: how quickly that push fades with distance
-ROBOT_A = 3.0           # m/s^2: push away from the robot (people keep a bit more room)
-ROBOT_B = 0.4           # m
+ROBOT_A = 5.0           # m/s^2: push away from the robot at contact
+ROBOT_B = 1.0           # m: how quickly it fades; people start reacting ~3 m away
+ROBOT_RANGE = 5.0       # m: people farther from the robot than this ignore it
+ROBOT_LOOKAHEAD = 1.5   # s: people avoid where the robot will be within this time
+SIDESTEP_A = 3.0        # m/s^2: sideways push when the robot comes toward someone
+ROBOT_BEHIND = 0.5      # a robot behind someone pushes 50% as hard as one ahead
+                        # (other people behind: ANISOTROPY = 35%)
+ROBOT_BEHIND_SIDESTEP = 0.4   # catching up from behind: 40% of the head-on sidestep
 WALL_A = 3.0            # m/s^2: push away from a wall at contact
 WALL_B = 0.2            # m
 BODY_K = 60.0           # 1/s^2: extra push per meter that two bodies overlap (contact)
@@ -219,13 +225,62 @@ class Crowd:
 
     # --- One time step ---------------------------------------------------------
 
-    def step(self, dt, robot_pos=None, robot_radius=0.35):
+    def _robot_push(self, p, v, heading, robot_pos, robot_vel, reach):
+        """Push (m/s^2) on walkers at p (velocities v, walking directions
+        heading) from a robot at robot_pos moving at robot_vel.
+
+        People react to the closest the robot will come within ROBOT_LOOKAHEAD
+        seconds if both keep going (not just where it is now), with a wide
+        personal space, and step to the side when it comes toward them, so they
+        are out of its way before it gets there."""
+        rel = p - robot_pos                       # robot -> person, now
+        dv = v - robot_vel                        # how that vector changes per second
+        dv2 = np.sum(dv * dv, axis=1)
+        # Time of closest approach in the next ROBOT_LOOKAHEAD seconds
+        t = np.where(dv2 > 1e-9, -np.sum(rel * dv, axis=1) / np.maximum(dv2, 1e-9), 0.0)
+        t = np.clip(t, 0.0, ROBOT_LOOKAHEAD)
+        closest = rel + dv * t[:, None]
+        d_now = np.linalg.norm(rel, axis=1)
+        d_min = np.maximum(np.linalg.norm(closest, axis=1), 1e-9)
+        n = closest / d_min[:, None]              # away from the robot at closest approach
+
+        # Robot ahead of the person counts fully, behind partly (more than
+        # another person behind would: people hear a robot coming)
+        to_robot = -rel / np.maximum(d_now, 1e-9)[:, None]
+        cos_phi = np.sum(to_robot * heading, axis=1)
+        weight = ROBOT_BEHIND + (1 - ROBOT_BEHIND) * (1 + cos_phi) / 2
+
+        strength = ROBOT_A * np.exp((reach - d_min) / ROBOT_B) * weight
+        strength = np.where(d_now < ROBOT_RANGE, strength, 0.0)
+        push = strength[:, None] * n
+
+        # Bodies in contact push back hard
+        push += ((BODY_K * np.maximum(reach - d_now, 0.0))[:, None]
+                 * rel / np.maximum(d_now, 1e-9)[:, None])
+
+        # Step aside: if the robot is getting closer, push the person sideways
+        # (perpendicular to their walking direction), away from the robot's
+        # side; if it is dead ahead or dead behind, to their left. Fully when
+        # it comes toward them, more gently when it catches up from behind,
+        # so they let it pass
+        approaching = (np.sum(rel * dv, axis=1) < 0) & (d_now < ROBOT_RANGE)
+        side = np.c_[-heading[:, 1], heading[:, 0]]            # their left
+        lean = np.sign(np.sum(rel * side, axis=1))             # +1: robot is to their right
+        lean = np.where(lean == 0, 1.0, lean)
+        facing = np.where(cos_phi > 0, cos_phi, ROBOT_BEHIND_SIDESTEP * -cos_phi)
+        aside = SIDESTEP_A * np.exp((reach - d_min) / ROBOT_B) * facing
+        push += np.where(approaching, aside, 0.0)[:, None] * lean[:, None] * side
+        return push
+
+    def step(self, dt, robot_pos=None, robot_radius=0.35, robot_vel=None):
         """Move every walking pedestrian dt seconds.
 
         Args:
             dt: time step (s)
             robot_pos: the robot's (x, y), so people step around it (None = ignore)
             robot_radius: the robot's radius (m)
+            robot_vel: the robot's velocity (vx, vy) in m/s, so people react to
+                where it is going, not only where it is (None = standing still)
         """
         if dt <= 0 or len(self) == 0:
             return
@@ -254,12 +309,13 @@ class Crowd:
         dist[np.arange(len(walking)), walking] = np.inf      # nobody pushes themselves
         force += self._repulsion(diff, dist, 2 * PED_RADIUS, PEOPLE_A, PEOPLE_B, heading)
 
-        # ... and away from the robot
+        # ... and away from the robot, anticipating where it is going
         if robot_pos is not None:
-            rdiff = (p - np.asarray(robot_pos, dtype=float))[:, None, :]
-            rdist = np.linalg.norm(rdiff, axis=2)
-            force += self._repulsion(rdiff, rdist, PED_RADIUS + robot_radius,
-                                     ROBOT_A, ROBOT_B, heading)
+            force += self._robot_push(p, self.vel[walking], heading,
+                                      np.asarray(robot_pos, dtype=float),
+                                      np.zeros(2) if robot_vel is None
+                                      else np.asarray(robot_vel, dtype=float),
+                                      PED_RADIUS + robot_radius)
 
         # 3. Push away from walls and buildings
         force += self._wall_push(p)

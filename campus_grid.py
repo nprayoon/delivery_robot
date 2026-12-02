@@ -277,7 +277,8 @@ DESCENT_WEIGHT = 2.0    # going down costs a little too (braking, stability)
 RAMP_GRADE = 0.083      # 1:12, the steepest ramp allowed for wheelchairs (ADA)
 MAX_GRADE = 0.20        # steeper than this is a wall, a drop or stairs: forbidden
 STEEP_WEIGHT = 20.0     # extra cost per unit of grade above RAMP_GRADE
-CENTER_WEIGHT = 0.5     # extra cost for driving within 1 m of the path edge
+CENTER_WEIGHT = 1.0     # extra cost (per meter driven) for driving at a path's edge...
+CENTER_M = 2.0          # ...falling to 0 this far from the edge: the middle of a 4 m path
 
 
 SMOOTH_M = 2.0          # terrain smoothing before measuring slope (removes curbs)
@@ -355,8 +356,10 @@ def _prepare(grid, step_m, elevation, elev_res, smooth_m, max_grade, agent_radiu
 
     main = label == int(np.argmax(sizes))
 
+    # Cost of being off-center: largest at the edge, 0 at CENTER_M from it, so
+    # the cheapest place to drive is the middle of the path
     prep = {'main': main, 'z': z, 'res_c': res_c,
-            'edge': CENTER_WEIGHT * np.clip(1.0 - coarse, 0.0, 1.0)}
+            'edge': CENTER_WEIGHT * np.clip(1.0 - coarse / CENTER_M, 0.0, 1.0)}
     _PREPARED[key] = prep
     return prep
 
@@ -371,8 +374,12 @@ def smooth_elevation(elevation, elev_res, smooth_m=SMOOTH_M):
 
 def plan_route(grid, start_xy, goal_xy, step_m=0.5, elevation=None, elev_res=1.0,
                climb_weight=CLIMB_WEIGHT, descent_weight=DESCENT_WEIGHT,
-               max_grade=MAX_GRADE, smooth_m=SMOOTH_M, obstacles=None, obstacle_radius=0.8, agent_radius=ROBOT_RADIUS):
+               max_grade=MAX_GRADE, smooth_m=SMOOTH_M, obstacles=None, obstacle_radius=0.8, agent_radius=ROBOT_RADIUS,
+               people=None):
     """A* along the sidewalks from start to goal.
+
+    obstacles are walls the route can't cross (within obstacle_radius); people
+    only make the route more expensive near them (see PlanningProblem).
 
     Plans on a coarser copy of the grid (step_m per cell) to stay fast, on the
     largest connected piece of sidewalk, from the free cells nearest to the
@@ -380,7 +387,9 @@ def plan_route(grid, start_xy, goal_xy, step_m=0.5, elevation=None, elev_res=1.0
 
     Cost of one step of horizontal length L (meters) that changes height by dz:
 
-        L * (1 + CENTER_WEIGHT * edge closeness)        distance, keep off the edge
+        L * (1 + CENTER_WEIGHT * edge closeness)        distance, prefer the middle
+                                                        (closeness 1 at the edge, 0 at
+                                                        CENTER_M = 2 m from it)
         + L * STEEP_WEIGHT * (grade - RAMP_GRADE)       only above ramp steepness
         + climb_weight * max(dz, 0)                     energy to climb
         + descent_weight * max(-dz, 0)                  care going down
@@ -418,7 +427,8 @@ def plan_route(grid, start_xy, goal_xy, step_m=0.5, elevation=None, elev_res=1.0
                               obstacles=obstacles, obstacle_radius=obstacle_radius,
                               step_m=step_m, climb_weight=climb_weight,
                               descent_weight=descent_weight, max_grade=max_grade,
-                              smooth_m=smooth_m, agent_radius=agent_radius)
+                              smooth_m=smooth_m, agent_radius=agent_radius,
+                              people=people)
     return astar(problem)
 
 
