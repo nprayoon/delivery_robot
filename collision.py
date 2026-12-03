@@ -24,14 +24,12 @@ class CollisionChecker:
 
         res = self.resolution
 
-        # Find bounding box of robot footprint
         col_min = int(np.floor((x - radius) / res))
         col_max = int(np.floor((x + radius) / res))
 
         row_min = int(np.floor((y - radius) / res))
         row_max = int(np.floor((y + radius) / res))
 
-        # Check map boundaries
         if (
             col_min < 0 or
             row_min < 0 or
@@ -40,13 +38,11 @@ class CollisionChecker:
         ):
             return 10 ** 6
 
-        # Extract nearby occupancy cells
         region = self.free[
             row_min:row_max + 1,
             col_min:col_max + 1
         ]
 
-        # Calculate nearest points on each grid cell
         cols = np.arange(col_min, col_max + 1)
         rows = np.arange(row_min, row_max + 1)
 
@@ -60,13 +56,11 @@ class CollisionChecker:
             0
         )
 
-        # Identify cells intersecting circular footprint
         footprint = (
             dx[None, :] ** 2 +
             dy[:, None] ** 2
         ) <= radius ** 2
 
-        # Blocked cells under the footprint
         return int(np.count_nonzero(footprint & ~region))
 
     def is_pedestrian_collision(self, x, y, pedestrians):

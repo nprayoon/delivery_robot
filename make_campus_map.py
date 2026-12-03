@@ -34,27 +34,17 @@ from shapely.geometry import LineString, MultiLineString, MultiPolygon, Point, P
 from shapely.ops import linemerge, nearest_points, unary_union
 from shapely.prepared import prep
 
-# Center of the default crop: CMU Pittsburgh campus, sized to take in Hunt Library
-# (south), Tepper (north-west), Scaife, Roberts and Hamerschlag Halls (west)
-# and Margaret Morrison (east).
 CMU_LAT = 40.44323
 CMU_LON = -79.94445
 
 HERE = Path(__file__).resolve().parent
 
-# Keep the tags that say whether a path under a building is an outdoor covered
-# walkway (usable) or an indoor corridor (not). Parsing only: cached downloads
-# are reused.
 for _tag_name in ('covered', 'indoor', 'layer', 'level', 'tunnel', 'ramp', 'ramp:wheelchair'):
     if _tag_name not in ox.settings.useful_tags_way:
         ox.settings.useful_tags_way = list(ox.settings.useful_tags_way) + [_tag_name]
 
-# Every crop that fits inside this radius reuses one cached download, so trying
-# different crop sizes does not hit the Overpass server again. (It equals the
-# radius the default 605 x 570 m crop asks for.)
 MIN_RADIUS_M = 0.5 * (605.0 ** 2 + 570.0 ** 2) ** 0.5 + 50.0
 
-# Public Overpass servers, tried in order. The main one is often overloaded.
 OVERPASS_URLS = [
     'https://overpass-api.de/api',
     'https://overpass.kumi.systems/api',
@@ -68,11 +58,10 @@ def with_retries(query, attempts=4, first_wait_s=5.0):
     for attempt in range(attempts):
         for url in OVERPASS_URLS:
             ox.settings.overpass_url = url
-            # Mirrors do not all serve the /status endpoint used for rate limiting
             ox.settings.overpass_rate_limit = url == OVERPASS_URLS[0]
             try:
                 return query()
-            except Exception as e:  # server busy, timeout, bad gateway, ...
+            except Exception as e:
                 print(f'  {url} failed ({type(e).__name__}): {str(e).splitlines()[0][:100]}')
         if attempt < attempts - 1:
             print(f'  all servers busy, retrying in {wait:.0f} s')
@@ -87,14 +76,11 @@ def download(lat, lon, radius_m):
     ox.settings.cache_folder = str(HERE / 'cache')
     radius_m = max(radius_m, MIN_RADIUS_M)
 
-    # simplify=False keeps every OSM way separate, so a flight of stairs is not
-    # merged into the footpath it joins (same download either way)
     graph = with_retries(lambda: ox.graph_from_point(
         (lat, lon), dist=radius_m, network_type='walk', simplify=False))
     paths = ox.graph_to_gdfs(graph, nodes=False)
     buildings = with_retries(lambda: ox.features_from_point(
         (lat, lon), tags={'building': True}, dist=radius_m))
-    # Keep only polygon footprints (some building tags are on points)
     buildings = buildings[buildings.geometry.type.isin(['Polygon', 'MultiPolygon'])]
     entrances = with_retries(lambda: ox.features_from_point(
         (lat, lon), tags={'entrance': True, 'door': True}, dist=radius_m))
@@ -149,7 +135,6 @@ def to_metric(paths, buildings, entrances, lat, lon):
     return paths, buildings, entrances, center
 
 
-# Entrances a delivery robot should not use
 SKIP_ENTRANCE = {'no', 'emergency', 'exit', 'service', 'staircase', 'garage'}
 SKIP_ACCESS = {'no', 'private'}
 
@@ -169,12 +154,11 @@ def _walk_points(walk, center, radius, spacing=0.5):
         if isinstance(line, LineString) and line.length > 0:
             n = max(2, int(line.length / spacing) + 1)
             pts += [line.interpolate(t) for t in np.linspace(0.0, line.length, n)]
-    # The exact nearest point first, so a door right on a path joins it directly
     pts.append(nearest_points(center, walk)[1])
     return sorted(pts, key=center.distance)
 
 
-FLOOR_HEIGHT_M = 4.0    # typical floor-to-floor height of a campus building
+FLOOR_HEIGHT_M = 4.0
 
 
 def _ground_z(elev, dem_res, height_m, x, y):
@@ -215,7 +199,7 @@ def _floor_name(value):
     if not s or s.lower() == 'nan':
         return None
     try:
-        return str(int(round(float(s))))   # '1.0' -> '1'
+        return str(int(round(float(s))))
     except ValueError:
         return s.upper()
 
@@ -287,13 +271,8 @@ def name_floors(records, plans):
         for r in group:
             tag = r.get('floor_tag')
             if tag is not None and floors and tag not in floors:
-                # A tag naming a floor the building does not have (e.g. OSM
-                # 'level 5' on Doherty Hall, whose top floor is 4): trust the plan
                 r['floor_note'] = f"tag {tag!r} is not a floor of this building; ignored"
                 r['floor_tag'] = None
-        # Doors whose floor is known (OSM tag or set by hand) anchor the others:
-        # an unknown door counts floors up or down from the known door whose
-        # ground height is closest to its own
         anchors = [(r['terrain_floor'], floors.index(r['floor_tag'])) for r in group
                    if floors and r.get('floor_tag') in floors and r.get('terrain_floor') is not None]
         if anchors:
@@ -308,7 +287,7 @@ def name_floors(records, plans):
                 if anchors:
                     ka, ia = min(anchors, key=lambda a: (abs(a[0] - k), a[1]))
                     idx = ia + (k - ka)
-                else:  # no known door: lowest ground = bottom floor of the list
+                else:
                     idx = k - 1
                 idx = min(max(idx, 0), len(floors) - 1)
                 name, src = floors[idx], 'plan'
@@ -347,8 +326,6 @@ def find_entrances(buildings, entrances, paths, origin, width_m, height_m,
     passage_rows = paths[paths.apply(is_passage, axis=1)]
     passages = unary_union(list(passage_rows.geometry)) if len(passage_rows) else None
     area = box(x0, y0, x0 + width_m, y0 + height_m)
-    # Building interiors, shrunk slightly so a line that starts at a door on the
-    # wall does not count as entering the building
     near = area.buffer(max_doorstep_m)
     blocked = prep(unary_union([g.buffer(-0.3) for g in buildings.geometry
                                 if g.intersects(near)]))
@@ -358,7 +335,6 @@ def find_entrances(buildings, entrances, paths, origin, width_m, height_m,
         kind = _tag(row, 'entrance') or 'door'
         if kind in SKIP_ENTRANCE or _tag(row, 'access') in SKIP_ACCESS:
             continue
-        # level:ref carries letter floors like 'A'; level / addr:floor numbers
         floor = (_floor_name(row.get('level:ref')) or _floor_name(row.get('level'))
                  or _floor_name(row.get('addr:floor')))
         doors.append((row.geometry, kind, f'{idx[0]}/{idx[1]}', floor))
@@ -390,8 +366,6 @@ def find_entrances(buildings, entrances, paths, origin, width_m, height_m,
                 k = 1 + max(0, int(round((z - base) / FLOOR_HEIGHT_M)))
             return tagged_floor.get(oid), k
         if not found and passages is not None:
-            # A walkway through the building (a building passage): the entrance
-            # opens onto it, so deliver to the middle of the passage
             inside = passages.intersection(poly)
             pieces = [g for g in getattr(inside, 'geoms', [inside])
                       if isinstance(g, LineString) and g.length >= 2.0]
@@ -413,18 +387,14 @@ def find_entrances(buildings, entrances, paths, origin, width_m, height_m,
         seen = set()
         for door, kind, oid, source in found:
             if (round(door.x, 1), round(door.y, 1)) in seen:
-                continue  # the same door tagged twice
+                continue
             seen.add((round(door.x, 1), round(door.y, 1)))
-            # The doorstep joins the nearest sidewalk point that a straight line
-            # from the door reaches without passing through any building
             clear = (p for p in _walk_points(walk, door, max_doorstep_m)
                      if door.distance(p) < 1e-6
                      or not blocked.intersects(LineString([door, p])))
             join = next(clear, None)
             if join is None:
-                continue  # no sidewalk in sight of this door
-            # Head away from the door toward a clear sidewalk point at least 1 m off,
-            # so a door that sits on a path still gets a drop-off outside the wall
+                continue
             aim = join if door.distance(join) >= 1.0 else next(
                 (p for p in clear if door.distance(p) >= 1.0), None)
             if aim is None:
@@ -490,11 +460,9 @@ def bridge_gaps(img, bimg, res, max_len_m=60.0, width_m=2.0, min_area_m2=4.0,
     """
     walk = np.array(img)
     width_px = max(1, int(round(width_m / res)))
-    # Grow the buildings by half the connector width, so checking a connector's
-    # center line keeps its whole width out of every building
     grow = width_px // 2 + 1
     blocked = np.array(bimg) > 127
-    if simg is not None:  # connectors must not cross stairs either
+    if simg is not None:
         blocked |= np.array(simg) > 127
     build = cv2.dilate(blocked.astype(np.uint8),
                        cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * grow + 1,) * 2)) > 0
@@ -504,18 +472,17 @@ def bridge_gaps(img, bimg, res, max_len_m=60.0, width_m=2.0, min_area_m2=4.0,
         sizes = np.bincount(lab.ravel())
         sizes[0] = 0
         main = int(np.argmax(sizes))
-        # Distance from every pixel to the main network, and which main pixel is nearest
         src = np.where(lab == main, 0, 255).astype(np.uint8)
         dist, nearest = cv2.distanceTransformWithLabels(
             src, cv2.DIST_L2, 5, labelType=cv2.DIST_LABEL_PIXEL)
-        main_px = np.argwhere(src == 0)          # row-major, same order as the labels
+        main_px = np.argwhere(src == 0)
         added = 0
         for k in range(1, n):
             if k == main or sizes[k] * res * res < min_area_m2:
                 continue
             rr, cc = np.nonzero(lab == k)
             order = np.argsort(dist[rr, cc])
-            for i in order[:4000:20]:            # closest island pixels first
+            for i in order[:4000:20]:
                 r0, c0 = rr[i], cc[i]
                 if dist[r0, c0] * res > max_len_m:
                     break
@@ -555,7 +522,6 @@ def mark_reachable(img, records, res, height_m, max_curbside_m=40.0):
     sizes[0] = 0
     main = int(np.argmax(sizes))
     H, W = walk.shape
-    # Nearest point on the main network to every pixel, for curbside drop-offs
     src = np.where(lab == main, 0, 255).astype(np.uint8)
     dist, nearest = cv2.distanceTransformWithLabels(
         src, cv2.DIST_L2, 5, labelType=cv2.DIST_LABEL_PIXEL)
@@ -566,8 +532,6 @@ def mark_reachable(img, records, res, height_m, max_curbside_m=40.0):
         col = min(W - 1, max(0, int(x / res)))
         r['reachable'] = bool(lab[row, col] == main)
         if not r['reachable'] and dist[row, col] * res <= max_curbside_m:
-            # The robot cannot get to this door (stairs only, or cut off): it can
-            # still deliver to the closest point it can reach, e.g. the foot of the stairs
             cr, cc = main_px[nearest[row, col] - 1]
             r['curbside_xy'] = [round((cc + 0.5) * res, 2), round(height_m - (cr + 0.5) * res, 2)]
             r['curbside_m'] = round(float(dist[row, col] * res), 1)
@@ -631,7 +595,7 @@ def flatten_bridges(elev, dem_res, paths, origin, height_m, deck_m=6.0, end_m=3.
     merged = linemerge(unary_union(lines))
     spans = list(merged.geoms) if hasattr(merged, 'geoms') else [merged]
     H, W = elev.shape
-    ground = elev.copy()       # read end heights from the unmodified terrain
+    ground = elev.copy()
     reach = int(np.ceil(deck_m / 2 / dem_res))
     ends_r = int(np.ceil(end_m / dem_res))
 
@@ -641,7 +605,7 @@ def flatten_bridges(elev, dem_res, paths, origin, height_m, deck_m=6.0, end_m=3.
     def end_height(pt):
         r, c = cell(*pt)
         if not (0 <= r < H and 0 <= c < W):
-            return None            # this end is off the map
+            return None
         win = ground[max(r - ends_r, 0):r + ends_r + 1, max(c - ends_r, 0):c + ends_r + 1]
         return float(np.median(win)) if win.size else None
 
@@ -657,7 +621,7 @@ def flatten_bridges(elev, dem_res, paths, origin, height_m, deck_m=6.0, end_m=3.
             z = z0 + (z1 - z0) * min(d, span.length) / span.length
             r, c = cell(pt.x, pt.y)
             if not (0 <= r < H and 0 <= c < W):
-                continue           # off the map (negative indices would wrap around)
+                continue
             elev[max(r - reach, 0):min(r + reach + 1, H),
                  max(c - reach, 0):min(c + reach + 1, W)] = z
     return count
@@ -691,7 +655,7 @@ def beside_stairs(paths, steps, min_offset=0.8, max_offset=4.0, min_cos=0.85):
         u, v = u / np.linalg.norm(u), v / np.linalg.norm(v)
         if abs(u @ v) < min_cos:
             continue
-        offset = abs(u[0] * (mid.y - ay) - u[1] * (mid.x - ax))  # sideways distance
+        offset = abs(u[0] * (mid.y - ay) - u[1] * (mid.x - ax))
         if min_offset <= offset <= max_offset:
             out.append((geom, offset))
     return out
@@ -719,8 +683,8 @@ def rasterize(paths, buildings, center, width_m, height_m, res, sidewalk_m, step
     """
     W = int(round(width_m / res))
     H = int(round(height_m / res))
-    x0 = center.x - width_m / 2.0   # left edge (meters)
-    y1 = center.y + height_m / 2.0  # top edge (meters); image row 0 is north
+    x0 = center.x - width_m / 2.0
+    y1 = center.y + height_m / 2.0
 
     def to_px(coords):
         return [((x - x0) / res, (y1 - y) / res) for x, y in coords]
@@ -739,7 +703,6 @@ def rasterize(paths, buildings, center, width_m, height_m, res, sidewalk_m, step
                     r = line_px / 2.0
                     for canvas, fill in canvases:
                         canvas.line(pts, fill=fill, width=line_px, joint='curve')
-                        # Round the line ends so path junctions connect cleanly
                         for px, py in (pts[0], pts[-1]):
                             canvas.ellipse([px - r, py - r, px + r, py + r], fill=fill)
 
@@ -754,14 +717,9 @@ def rasterize(paths, buildings, center, width_m, height_m, res, sidewalk_m, step
                 draw.polygon(to_px(poly.exterior.coords), fill=0)
                 bdraw.polygon(to_px(poly.exterior.coords), fill=255)
 
-    # Covered walkways stay walkable, and are cut out of the building footprints
     passages = paths[paths.apply(is_passage, axis=1)]
     draw_paths(passages.geometry, [(draw, 255), (bdraw, 0)])
 
-    # Stairs are never drivable. Short flights inside a footpath would otherwise
-    # be bridged by the 3 m-wide path drawn on either side, so each flight is
-    # blocked across a little more than the full path width (flat ends, so the
-    # paths it joins stay open). This layer is applied again at the very end.
     simg = Image.new('L', (W, H), 0)
     sdraw = ImageDraw.Draw(simg)
     stair_px = line_px + max(2, int(round(0.4 / res)))
@@ -771,9 +729,6 @@ def rasterize(paths, buildings, center, width_m, height_m, res, sidewalk_m, step
                 sdraw.line(to_px(line.coords), fill=255, width=stair_px)
     draw.bitmap((0, 0), simg, fill=0)
 
-    # Ramps and paths running beside the stairs stay drivable: draw them again,
-    # narrowed so they keep 0.5 m clear of the stairs' center line, and take
-    # them out of the stairs layer
     for geom, offset in beside_stairs(paths, steps):
         w = max(1, int(round(min(sidewalk_m, 2.0 * (offset - 0.5)) / res)))
         pts = to_px(geom.coords)
@@ -811,7 +766,7 @@ def main():
                               res_m=args.elevation_res)
     print(f'Elevation: {elev.min():.1f} to {elev.max():.1f} m '
           f'({elev.max() - elev.min():.1f} m of relief) from USGS 3DEP')
-    ground = elev.copy()     # bare earth, for building floors
+    ground = elev.copy()
     spans = flatten_bridges(elev, args.elevation_res, paths, origin, args.height_m)
     print(f'Bridges: {spans} spans set to deck height (the terrain data is the ground below)')
 

@@ -19,7 +19,6 @@ def main():
                             'Doherty Hall', floor='1', verbose=False)
     route, goal = plan['route'], np.array(plan['goal']['delivery_xy'])
 
-    # Standing pedestrians are placed on walkable ground near the route and stay put
     crowd = Crowd(gt, route, 30, seed=1)
     start = crowd.pos.copy()
     walk = crowd.grid
@@ -30,7 +29,6 @@ def main():
     assert np.allclose(crowd.pos, start), 'standing pedestrians moved'
     print(f'30 standing pedestrians placed on sidewalks, within {d.max():.1f} m of the route')
 
-    # The robot plans around a pedestrian standing right on its route
     blocker = route[len(route) // 2]
     detour = cg.plan_route(gt, route[0], goal, elevation=elev, elev_res=er,
                            obstacles=[blocker], obstacle_radius=simulate.PASS_CLEARANCE)
@@ -38,7 +36,6 @@ def main():
     assert gap >= simulate.PASS_CLEARANCE - 0.36, f'detour passes {gap:.2f} m from the person'
     print(f'Detour keeps {gap:.2f} m (center to center) from a person on the route')
 
-    # A full run with standing pedestrians: arrives, stays on free cells, never touches anyone
     result = simulate.run(gt, elev, er, route, goal, Crowd(gt, route, 30, seed=1))
     assert result['arrived'], 'the robot did not arrive'
     assert result['contacts'] == 0, f"{result['contacts']} contacts with standing people"

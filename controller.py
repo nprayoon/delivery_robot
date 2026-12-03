@@ -1,25 +1,23 @@
 import numpy as np
 
-from robot_model import V_MAX, A_MAX, OMEGA_MAX
+from robot_model import V_MAX, D_MAX, OMEGA_MAX
 
 
-LOOKAHEAD = 0.8          # m: steer toward the route point this far ahead when stopped...
-LOOKAHEAD_GAIN = 0.6     # ...plus this many seconds of driving (about 1.9 m at 1.8 m/s),
-                         # so the robot doesn't weave at speed
-MIN_LOOKAHEAD = 0.4      # m: shortest lookahead when pulled back from a wall
-PROGRESS_BACK_M = 1.0    # m: route behind the robot's progress still searched
-PROGRESS_WINDOW_M = 15.0 # m: route ahead of its progress searched for the nearest point
-LOOKAHEAD_BACKOFF = 0.2  # m: step used to pull the target back
+LOOKAHEAD = 0.8
+LOOKAHEAD_GAIN = 0.6
+MIN_LOOKAHEAD = 0.4
+PROGRESS_BACK_M = 1.0
+PROGRESS_WINDOW_M = 15.0
+LOOKAHEAD_BACKOFF = 0.2
 GOAL_TOLERANCE = 0.15
 HEADING_GAIN = 2.0
 
-# Speed in turns: slow only for real corners, the way a car does
-A_LAT_MAX = 0.8          # m/s^2: comfortable sideways acceleration in a turn
-CURVE_SPAN_M = 2.0       # m: measure how much the route bends over this length
-CORNER_LOOK_M = 10.0     # m: look this far ahead for corners to brake for
-SLIGHT_TURN = np.radians(25)   # heading errors below this cost no speed
-TURN_IN_PLACE = np.radians(75) # above this, stop and turn on the spot
-MIN_TURN_FACTOR = 0.3          # speed fraction kept just below TURN_IN_PLACE
+A_LAT_MAX = 0.8
+CURVE_SPAN_M = 2.0
+CORNER_LOOK_M = 10.0
+SLIGHT_TURN = np.radians(25)
+TURN_IN_PLACE = np.radians(75)
+MIN_TURN_FACTOR = 0.3
 
 
 class PurePursuit:
@@ -47,13 +45,9 @@ class PurePursuit:
         self.target = self.route[0]
         self.arrived = False
 
-        # How far along the route the robot has got (index of a route point).
-        # It only moves forward, so where the route passes close to itself the
-        # robot never jumps back to an earlier part of it.
         self.progress = 0
         self._predicting = False
 
-        # Speed limit at each route point from how sharply the route bends there
         self.curve_speed = self._curve_speed_limits()
 
     def _point_at(self, s):
@@ -77,20 +71,22 @@ class PurePursuit:
         h_in = np.arctan2(d_in[:, 1], d_in[:, 0])
         h_out = np.arctan2(d_out[:, 1], d_out[:, 0])
         turn = np.abs((h_out - h_in + np.pi) % (2 * np.pi) - np.pi)
-        # Near the ends there is less than a full span of route to measure over
         span = (np.linalg.norm(d_in, axis=1) + np.linalg.norm(d_out, axis=1))
         curvature = turn / np.maximum(span, 1e-6)
         return np.sqrt(A_LAT_MAX / np.maximum(curvature, 1e-6))
 
     def speed_limit(self, s_robot, goal_distance):
         """Fastest speed allowed now: top speed, slow enough to take every corner
-        in the next CORNER_LOOK_M at its own limit (braking at A_MAX), and able to
-        stop at the goal."""
-        ahead = (self.arc >= s_robot) & (self.arc <= s_robot + CORNER_LOOK_M)
+        ahead at its own limit (braking at D_MAX), and able to stop at the goal.
+
+        Corners are looked for at least as far ahead as it takes to brake from
+        top speed (V_MAX^2 / 2 D_MAX), and never less than CORNER_LOOK_M."""
+        look = max(CORNER_LOOK_M, V_MAX ** 2 / (2 * D_MAX))
+        ahead = (self.arc >= s_robot) & (self.arc <= s_robot + look)
         d = self.arc[ahead] - s_robot
-        corner = np.sqrt(self.curve_speed[ahead] ** 2 + 2 * A_MAX * d)
+        corner = np.sqrt(self.curve_speed[ahead] ** 2 + 2 * D_MAX * d)
         v = min(V_MAX, corner.min() if len(corner) else V_MAX)
-        stop = np.sqrt(2 * A_MAX * max(goal_distance - GOAL_TOLERANCE, 0.0))
+        stop = np.sqrt(2 * D_MAX * max(goal_distance - GOAL_TOLERANCE, 0.0))
         return min(v, stop)
 
     def points_at(self, s):
@@ -114,7 +110,7 @@ class PurePursuit:
 
         nearest = self._nearest(robot.pos)
         if not self._predicting:
-            self.progress = max(self.progress, nearest)    # never moves back
+            self.progress = max(self.progress, nearest)
             nearest = self.progress
 
         lookahead = LOOKAHEAD + LOOKAHEAD_GAIN * abs(robot.v)
@@ -126,8 +122,6 @@ class PurePursuit:
 
         self.target = self._point_at(target_distance)[0]
 
-        # Around a corner the straight line to the target can cross a wall:
-        # pull the target back along the route until the robot can drive there
         if self.line_clear is not None:
             while (target_distance - self.arc[nearest] > MIN_LOOKAHEAD
                    and not self.line_clear(robot.pos, self.target)):
@@ -142,7 +136,6 @@ class PurePursuit:
             self.goal - robot.pos
         )
 
-        # Stop at destination
         if goal_distance <= GOAL_TOLERANCE:
             self.arrived = abs(robot.v) < 0.01
             return 0.0, 0.0
@@ -170,7 +163,6 @@ class PurePursuit:
 
     def _command(self, robot, goal_distance):
 
-        # Find lookahead target
         target, s_robot = self.get_target(robot)
 
         dx, dy = target - robot.pos
@@ -179,12 +171,10 @@ class PurePursuit:
 
         heading_error = target_heading - robot.theta
 
-        # Normalize heading error
         heading_error = (
             heading_error + np.pi
         ) % (2 * np.pi) - np.pi
 
-        # Turn on the spot only when facing well away from the route
         if abs(heading_error) > TURN_IN_PLACE:
 
             omega_cmd = np.clip(
@@ -195,17 +185,13 @@ class PurePursuit:
 
             return 0.0, omega_cmd
 
-        # Speed from the corners ahead and the goal
         v_cmd = self.speed_limit(s_robot, goal_distance)
 
-        # Small heading errors cost nothing; larger ones slow the robot smoothly
-        # down to MIN_TURN_FACTOR just before it would turn in place
         err = abs(heading_error)
         if err > SLIGHT_TURN:
             frac = (err - SLIGHT_TURN) / (TURN_IN_PLACE - SLIGHT_TURN)
             v_cmd *= 1.0 - (1.0 - MIN_TURN_FACTOR) * frac
 
-        # Pure Pursuit curvature
         distance = max(np.hypot(dx, dy), 1e-6)
 
         curvature = (

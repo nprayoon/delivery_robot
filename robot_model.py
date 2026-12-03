@@ -6,9 +6,12 @@ ROBOT_RADIUS = 0.5
 
 V_MAX = 1.6
 A_MAX = 1.0
+D_MAX = 1.0
+
+REVERSE_A_MAX = 0.4
 
 OMEGA_MAX = 1.5
-ALPHA_MAX = 1.0      # rad/s^2: how fast the turn rate can change (gentle turns)
+ALPHA_MAX = 1.0
 
 class Robot:
 
@@ -35,7 +38,6 @@ class Robot:
 
     def step(self, v_cmd, omega_cmd, dt=DT):
 
-        # Limit commanded velocities
         v_cmd = np.clip(v_cmd, -V_MAX, V_MAX)
 
         omega_cmd = np.clip(
@@ -44,30 +46,31 @@ class Robot:
             OMEGA_MAX
         )
 
-        # Limit linear acceleration
+        if v_cmd < 0 or self.v < 0:
+            a_max = REVERSE_A_MAX
+        elif v_cmd < self.v:
+            a_max = D_MAX
+        else:
+            a_max = A_MAX
         dv = np.clip(
             v_cmd - self.v,
-            -A_MAX * dt,
-            A_MAX * dt
+            -a_max * dt,
+            a_max * dt
         )
 
-        # Limit angular acceleration
         domega = np.clip(
             omega_cmd - self.omega,
             -ALPHA_MAX * dt,
             ALPHA_MAX * dt
         )
 
-        # Update actual velocities
         self.v += dv
         self.omega += domega
 
-        # Update robot position and orientation
         self.x += self.v * np.cos(self.theta) * dt
         self.y += self.v * np.sin(self.theta) * dt
         self.theta += self.omega * dt
 
-        # Normalize orientation
         self.theta = (self.theta + np.pi) % (2 * np.pi) - np.pi
 
 
@@ -75,7 +78,6 @@ if __name__ == "__main__":
 
     robot = Robot(0, 0, 0)
 
-    # Accelerate for 3 seconds
     for i in range(30):
         robot.step(1.2, 0.0)
 
@@ -83,7 +85,6 @@ if __name__ == "__main__":
     print("Initial position:", robot.pos)
     print("Initial speed:", robot.v)
 
-    # Command the robot to stop
     for i in range(30):
 
         robot.step(0.0, 0.0)

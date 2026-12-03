@@ -16,12 +16,10 @@ import numpy as np
 import campus_grid as cg
 from robot_model import ROBOT_RADIUS
 
-SAMPLE_M = 0.1          # check the robot fits every 0.1 m along a line
-MAX_SHORTCUT_M = 20.0   # never replace more than 20 m of route with one segment
-MARGIN_M = 0.6          # room kept from walls along a shortcut, so shortcuts and
-                        # rounded corners stay near the middle of the path (A*
-                        # prefers the middle) and cutting a corner doesn't hit a wall
-CORNER_CUTS = (2.0, 1.0, 0.5)   # m: how far each rounding pass cuts into a corner
+SAMPLE_M = 0.1
+MAX_SHORTCUT_M = 20.0
+MARGIN_M = 0.6
+CORNER_CUTS = (2.0, 1.0, 0.5)
 
 
 class RouteSmoother:
@@ -30,8 +28,6 @@ class RouteSmoother:
         free = cg.free_mask(grid).astype(np.uint8)
         clearance = cv2.distanceTransform(free, cv2.DIST_L2, cv2.DIST_MASK_PRECISE)
         clearance *= grid.resolution
-        # Two yes/no maps (bool keeps memory low): where a shortcut may run, and
-        # where the robot's body fits at all
         self.fits_route = clearance > radius + margin
         self.fits_body = clearance >= radius
         del clearance
@@ -45,7 +41,7 @@ class RouteSmoother:
         if skip_m > 0:
             pts = pts[np.linalg.norm(pts - a, axis=1) >= skip_m]
             if len(pts) == 0:
-                return True     # the whole line is within the skipped part
+                return True
         r = (pts[:, 1] / self.res).astype(int)
         c = (pts[:, 0] / self.res).astype(int)
         H, W = mask.shape
@@ -71,7 +67,6 @@ class RouteSmoother:
         i = 0
         while i < len(route) - 1:
             j = i + 1
-            # Extend the shortcut as far as the robot fits and it stays short
             while (j + 1 < len(route)
                    and np.linalg.norm(route[j + 1] - route[i]) <= MAX_SHORTCUT_M
                    and self.clear(route[i], route[j + 1])):
@@ -79,8 +74,6 @@ class RouteSmoother:
             keep.append(j)
             i = j
         smoothed = self.round_corners(route[keep])
-        # Put points back every 0.5 m, so route-following code that looks up the
-        # nearest route point still works
         return densify(smoothed, 0.5)
 
     def round_corners(self, pts):
@@ -105,7 +98,7 @@ class RouteSmoother:
                 if self.clear(p1, p2) and self.clear(out[-1], p1):
                     out.extend([p1, p2])
                 else:
-                    out.append(v)            # no room to round this corner
+                    out.append(v)
             out.append(pts[-1])
             pts = _drop_duplicates(np.asarray(out))
         return pts

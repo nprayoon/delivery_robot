@@ -32,10 +32,9 @@ import numpy as np
 
 import campus_grid as cg
 
-# Cost of driving near people (planning around pedestrians without walls)
-PEOPLE_COST = 6.0          # extra cost per meter driven when touching a person
-PEOPLE_COST_SCALE = 0.7    # m: how quickly it fades with distance from them
-PEOPLE_COST_RANGE = 3.0    # m: no cost beyond this
+PEOPLE_COST = 6.0
+PEOPLE_COST_SCALE = 0.7
+PEOPLE_COST_RANGE = 3.0
 
 
 class PlanningProblem:
@@ -71,7 +70,6 @@ class PlanningProblem:
         self.edge = prep['edge']
         self.people = np.empty((0, 2)) if people is None else np.atleast_2d(people)
         if len(self.people):
-            # A copy: prep is cached and shared with other problems
             self.edge = self.edge + self._people_cost(self.people, people_contact)
         self.uses_elevation = elevation is not None
         self.climb_weight = climb_weight if self.uses_elevation else 0.0
@@ -86,14 +84,11 @@ class PlanningProblem:
         self.goal = self._nearest_drivable(goal_xy)
         self.blocked = self._block(self.obstacles, obstacle_radius)
         if len(self.people):
-            # The robot can't drive through a person: only cells where it would
-            # touch one are blocked; everything beyond is just more expensive
             self.blocked |= self._block(self.people, people_contact)
-        self.blocked[self.start] = self.blocked[self.goal] = False   # never block the ends
+        self.blocked[self.start] = self.blocked[self.goal] = False
         self.start_xy = self.xy_of(self.start)
         self.goal_xy = self.xy_of(self.goal)
 
-    # --- Building a problem from building names --------------------------------
 
     @classmethod
     def between_buildings(cls, pickup, dropoff, floor=None, from_floor=None,
@@ -114,7 +109,6 @@ class PlanningProblem:
         problem.elevation, problem.elev_res = elev, elev_res
         return problem
 
-    # --- Cells and points ------------------------------------------------------
 
     def cell_of(self, xy):
         """The (row, col) cell containing point xy (meters)."""
@@ -138,7 +132,6 @@ class PlanningProblem:
         r, c = self._free_cells[rng.integers(len(self._free_cells))]
         return self.xy_of((r, c)) + rng.uniform(-0.5, 0.5, 2) * self.res
 
-    # --- Costs ---------------------------------------------------------------
 
     def move_cost(self, a, b):
         """Cost of driving straight between the centers of cells a and b
@@ -171,8 +164,6 @@ class PlanningProblem:
         for p in np.linspace(a_xy, b_xy, n):
             c = self.cell_of(p)
             if not cells or c != cells[-1]:
-                # A line through a cell corner touches a side cell for an
-                # instant; drop it and take the diagonal move, as A* does.
                 if (len(cells) >= 2 and abs(c[0] - cells[-2][0]) == 1
                         and abs(c[1] - cells[-2][1]) == 1):
                     cells.pop()
@@ -193,7 +184,6 @@ class PlanningProblem:
         octile = (max(dr, dc) + (np.sqrt(2.0) - 1.0) * min(dr, dc)) * self.res
         return octile + self.climb_weight * max(0.0, self.z[self.goal] - self.z[cell])
 
-    # --- Scoring a path ----------------------------------------------------
 
     def path_cost(self, path):
         """Total cost of a path of points (sum of segment_cost); inf if invalid."""
@@ -221,7 +211,6 @@ class PlanningProblem:
             'goal_error_m': float(np.linalg.norm(path[-1] - self.goal_xy)),
         }
 
-    # --- Internals ---------------------------------------------------------
 
     def _nearest_drivable(self, xy):
         rr, cc = np.nonzero(self.drivable)
@@ -247,7 +236,7 @@ class PlanningProblem:
             near = PEOPLE_COST * np.exp(-np.maximum(d - contact, 0.0) / PEOPLE_COST_SCALE)
             near[d > PEOPLE_COST_RANGE] = 0.0
             block = cost[np.ix_(rows, cols)]
-            cost[np.ix_(rows, cols)] = np.maximum(block, near)     # nearest person counts
+            cost[np.ix_(rows, cols)] = np.maximum(block, near)
         return cost
 
     def _block(self, obstacles, radius):

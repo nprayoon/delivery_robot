@@ -39,15 +39,14 @@ HERE = Path(__file__).resolve().parent
 A2_MAPPER = HERE.parent / 'assignment2-handout' / 'mapper_py'
 sys.path.insert(0, str(A2_MAPPER))
 
-from data_structures.grid import Grid2D, Point  # noqa: E402
-from data_structures.observer import Observer  # noqa: E402
-from data_structures.sensor import Sensor  # noqa: E402
-from mapper import Mapper  # noqa: E402
+from data_structures.grid import Grid2D, Point
+from data_structures.observer import Observer
+from data_structures.sensor import Sensor
+from mapper import Mapper
 from robot_model import ROBOT_RADIUS
 
 DEFAULT_MAP = HERE / 'maps' / 'cmu_campus.png'
 
-# Same probabilities as the Assignment 2 tests
 MIN_CLAMP = 0.001
 MAX_CLAMP = 0.999
 
@@ -196,11 +195,9 @@ def load_campus_grid(png_path=DEFAULT_MAP):
                          f"{meta['width_cells']} x {meta['height_cells']}")
 
     grid = empty_like_size(meta['resolution_m'], W, H)
-    # Same thresholds as Assignment 2's png_to_grid2d: < 50 occupied, > 250 free
     logodds = np.zeros((H, W))
     logodds[gray < 50] = grid.max_clamp
     logodds[gray > 250] = grid.min_clamp
-    # Grid2D stores cells row by row starting at row 0 (south), like to_index()
     grid.data = logodds.ravel()
     return grid, meta
 
@@ -271,17 +268,17 @@ def elevation_at(elev, elev_res, xy):
             + fr * ((1 - fc) * elev[r0 + 1, c0] + fc * elev[r0 + 1, c0 + 1]))
 
 
-# Route cost settings (see plan_route)
-CLIMB_WEIGHT = 10.0     # each meter climbed costs like 10 m of flat driving
-DESCENT_WEIGHT = 2.0    # going down costs a little too (braking, stability)
-RAMP_GRADE = 0.083      # 1:12, the steepest ramp allowed for wheelchairs (ADA)
-MAX_GRADE = 0.20        # steeper than this is a wall, a drop or stairs: forbidden
-STEEP_WEIGHT = 20.0     # extra cost per unit of grade above RAMP_GRADE
-CENTER_WEIGHT = 1.0     # extra cost (per meter driven) for driving at a path's edge...
-CENTER_M = 2.0          # ...falling to 0 this far from the edge: the middle of a 4 m path
+CLIMB_WEIGHT = 10.0
+DESCENT_WEIGHT = 2.0
+RAMP_GRADE = 0.083
+MAX_GRADE = 0.20
+STEEP_WEIGHT = 20.0
+CENTER_WEIGHT = 1.0
+CENTER_M = 2.0
+CLEARANCE_MARGIN = 0.15
 
 
-SMOOTH_M = 2.0          # terrain smoothing before measuring slope (removes curbs)
+SMOOTH_M = 2.0
 
 _PREPARED = {}
 
@@ -308,10 +305,7 @@ def _prepare(grid, step_m, elevation, elev_res, smooth_m, max_grade, agent_radiu
 
     coarse = clearance[k // 2::k, k // 2::k]
 
-    # Additional clearance for grid discretization
-    clearance_margin = 0.15
-
-    ok = coarse > agent_radius + clearance_margin
+    ok = coarse > agent_radius + CLEARANCE_MARGIN
 
     
     Hc, Wc = ok.shape
@@ -324,8 +318,6 @@ def _prepare(grid, step_m, elevation, elev_res, smooth_m, max_grade, agent_radiu
     else:
         z = np.zeros((Hc, Wc))
 
-    # Largest piece of sidewalk the robot can drive around in: 8-connected
-    # through steps no steeper than max_grade (breadth-first search)
     label = np.zeros((Hc, Wc), dtype=np.int32)
     sizes = [0]
     sqrt2 = np.sqrt(2.0)
@@ -356,8 +348,6 @@ def _prepare(grid, step_m, elevation, elev_res, smooth_m, max_grade, agent_radiu
 
     main = label == int(np.argmax(sizes))
 
-    # Cost of being off-center: largest at the edge, 0 at CENTER_M from it, so
-    # the cheapest place to drive is the middle of the path
     prep = {'main': main, 'z': z, 'res_c': res_c,
             'edge': CENTER_WEIGHT * np.clip(1.0 - coarse / CENTER_M, 0.0, 1.0)}
     _PREPARED[key] = prep
@@ -440,7 +430,6 @@ def route_profile(route, elevation, elev_res, smooth_m=SMOOTH_M):
     d = np.r_[0, np.cumsum(np.linalg.norm(np.diff(route, axis=0), axis=1))]
     z = elevation_at(smooth_elevation(elevation, elev_res, smooth_m), elev_res, route)
     dz = np.diff(z)
-    # Grade over ~2 m windows, so single-sample noise does not dominate
     w = 4
     grade = np.abs(z[w:] - z[:-w]) / np.maximum(d[w:] - d[:-w], 1e-6) if len(z) > w else [0.0]
     stats = {'length_m': float(d[-1]), 'climb_m': float(dz[dz > 0].sum()),
@@ -492,7 +481,7 @@ def plan_delivery(gt, entrances, elev, elev_res, pickup, dropoff, floor=None,
     """
     say = print if verbose else (lambda *a, **k: None)
 
-    def hard(e):  # a door on ground too steep to drive up to
+    def hard(e):
         return drivable_gap(gt, e['delivery_xy'], elev, elev_res) > 2.0
 
     dest = find_entrance(entrances, dropoff, floor=floor, hard=hard)['delivery_xy']
@@ -561,7 +550,6 @@ def _demo_rest(gt, png_path, entrances, elev, elev_res, start, goal, route, seg,
     free = free_mask(gt)
     flat = None
     if elev is not None:
-        # Same planner ignoring elevation, to show what the terrain changes
         flat = plan_route(gt, start['delivery_xy'], goal['delivery_xy'])
         for name, r in (('terrain-aware', route), ('shortest (ignores slope)', flat)):
             _, _, s = route_profile(r, elev, elev_res)
@@ -570,7 +558,6 @@ def _demo_rest(gt, png_path, entrances, elev, elev_res, start, goal, route, seg,
     else:
         print(f'  {seg[-1]:.0f} m (no elevation data: rerun make_campus_map.py)')
 
-    # Drive it, sensing every 1 m with the Assignment 2 Sensor/Observer/Mapper
     stops = np.interp(np.arange(0, seg[-1], 1.0), seg, np.arange(len(route)))
     poses = [route[int(round(i))] for i in stops]
     mapper, robot_grid = make_mapper(gt, max_range=8.0, num_rays=180)
@@ -579,15 +566,13 @@ def _demo_rest(gt, png_path, entrances, elev, elev_res, start, goal, route, seg,
         mapper.add_obs(Point(float(p[0]), float(p[1])))
     print(f'Mapped from {len(poses)} positions in {time.perf_counter() - t0:.1f} s')
 
-    # --- Figure -------------------------------------------------------------
     buildings = load_buildings(png_path)
     rgb = np.empty(free.shape + (3,), dtype=np.uint8)
-    rgb[:] = (38, 52, 44)                          # grass, roads, everything else
+    rgb[:] = (38, 52, 44)
     if buildings is not None:
-        rgb[buildings] = (150, 158, 172)           # buildings
-    rgb[free] = (244, 241, 234)                    # sidewalks
+        rgb[buildings] = (150, 158, 172)
+    rgb[free] = (244, 241, 234)
 
-    # Square zoom window around the route, kept inside the map
     mid = (route.min(axis=0) + route.max(axis=0)) / 2
     side = min((route.max(axis=0) - route.min(axis=0)).max() + 24, W_m, H_m)
     lo = np.clip(mid - side / 2, 0, [W_m - side, H_m - side])
@@ -595,17 +580,17 @@ def _demo_rest(gt, png_path, entrances, elev, elev_res, start, goal, route, seg,
     r0, r1 = int(lo[1] / res), int(np.ceil(hi[1] / res))
     c0, c1 = int(lo[0] / res), int(np.ceil(hi[0] / res))
     lodds = np.asarray(robot_grid.data).reshape(gt.height, gt.width)[r0:r1, c0:c1]
-    prob = 1.0 / (1.0 + np.exp(-lodds))            # occupancy probability
+    prob = 1.0 / (1.0 + np.exp(-lodds))
     known = lodds != 0
     zoom = np.empty(lodds.shape + (3,), dtype=np.uint8)
-    zoom[:] = (88, 98, 112)                        # never observed
+    zoom[:] = (88, 98, 112)
     shade = (244 * (1 - prob[known]) + 20 * prob[known]).astype(np.uint8)
     zoom[known] = np.stack([shade] * 3, axis=1)
     zext = [c0 * res, c1 * res, r0 * res, r1 * res]
 
     stairs = load_layer(png_path, 'stairs')
     if stairs is not None:
-        rgb[stairs & ~free] = (214, 69, 80)        # stairs (the robot cannot use them)
+        rgb[stairs & ~free] = (214, 69, 80)
 
     fig = plt.figure(figsize=(20, 11))
     gs = fig.add_gridspec(2, 2, width_ratios=[W_m / H_m, 1.0], height_ratios=[2.2, 1])
@@ -625,7 +610,7 @@ def _demo_rest(gt, png_path, entrances, elev, elev_res, start, goal, route, seg,
     ent = np.array([e['delivery_xy'] for e in entrances])
     ax.scatter(*ent.T, s=16, c='#4CC9F0', edgecolors='#14213D', linewidths=0.5,
                zorder=3, label='building entrances (number = floor, ~ = estimated)')
-    for e in entrances:  # floor number beside every entrance
+    for e in entrances:
         if e.get('floor') is not None:
             ax.annotate(floor_label(e),
                         e['delivery_xy'], xytext=(3, 3), textcoords='offset points',
@@ -636,7 +621,6 @@ def _demo_rest(gt, png_path, entrances, elev, elev_res, start, goal, route, seg,
     arrow = dict(arrowstyle='-', color='white', lw=1)
     for e, end, color, role in ((start, route[0], '#2BB673', 'Pickup'),
                                 (goal, np.array(goal['delivery_xy']), '#E63946', 'Drop-off')):
-        # Put the label on the side of the map with more room
         dx = 40 if end[0] < W_m / 2 else -40
         dy = 30 if end[1] < H_m / 2 else -30
         ax.annotate(f"{role}: {e['building']}\n{floor_text(e) or 'floor unknown'}",
@@ -649,7 +633,6 @@ def _demo_rest(gt, png_path, entrances, elev, elev_res, start, goal, route, seg,
     ax.add_patch(Rectangle(lo, *(hi - lo), fill=False, ec='#E8833A', lw=1.5, ls='--'))
     ax.set_title(f'Delivery on CMU campus ({gt.width} x {gt.height} Grid2D, {res} m cells)',
                  fontsize=14)
-    # Legend under the map, so it never covers the pickup or drop-off
     ax.legend(loc='upper center', bbox_to_anchor=(0.5, -0.07), ncol=2, fontsize=10,
               frameon=False)
 
@@ -694,7 +677,7 @@ def _demo_rest(gt, png_path, entrances, elev, elev_res, start, goal, route, seg,
              color='#5B6576')
     fig.tight_layout()
     out.parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(out, dpi=200, bbox_inches='tight')  # keeps the legend under the map
+    fig.savefig(out, dpi=200, bbox_inches='tight')
     print(f'Saved {out}')
 
 
@@ -799,5 +782,5 @@ if __name__ == '__main__':
         try:
             demo(args.map, args.pickup, args.dropoff, floor=args.floor,
                  from_floor=args.from_floor)
-        except ValueError as err:  # e.g. a floor the building does not have
+        except ValueError as err:
             raise SystemExit(str(err))

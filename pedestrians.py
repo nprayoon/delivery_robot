@@ -16,34 +16,31 @@ import numpy as np
 
 import campus_grid as cg
 
-PED_RADIUS = 0.25       # meters (a person seen from above)
+PED_RADIUS = 0.25
 
-# --- Social force parameters -------------------------------------------------
-RELAX_TIME = 0.5        # s: how quickly a person gets back to their preferred velocity
-PEOPLE_A = 2.0          # m/s^2: push between two people when they touch
-PEOPLE_B = 0.3          # m: how quickly that push fades with distance
-ROBOT_A = 5.0           # m/s^2: push away from the robot at contact
-ROBOT_B = 1.0           # m: how quickly it fades; people start reacting ~3 m away
-ROBOT_RANGE = 5.0       # m: people farther from the robot than this ignore it
-ROBOT_LOOKAHEAD = 1.5   # s: people avoid where the robot will be within this time
-SIDESTEP_A = 3.0        # m/s^2: sideways push when the robot comes toward someone
-ROBOT_BEHIND = 0.5      # a robot behind someone pushes 50% as hard as one ahead
-                        # (other people behind: ANISOTROPY = 35%)
-ROBOT_BEHIND_SIDESTEP = 0.4   # catching up from behind: 40% of the head-on sidestep
-WALL_A = 3.0            # m/s^2: push away from a wall at contact
-WALL_B = 0.2            # m
-BODY_K = 60.0           # 1/s^2: extra push per meter that two bodies overlap (contact)
-ANISOTROPY = 0.35       # someone behind you pushes only 35% as hard as someone ahead
-NEIGHBOR_RANGE = 3.0    # m: people farther apart than this ignore each other
-MAX_SPEED_FACTOR = 1.3  # nobody walks faster than 1.3 x their preferred speed
+RELAX_TIME = 0.5
+PEOPLE_A = 2.0
+PEOPLE_B = 0.3
+ROBOT_A = 5.0
+ROBOT_B = 1.0
+ROBOT_RANGE = 5.0
+ROBOT_LOOKAHEAD = 1.5
+SIDESTEP_A = 3.0
+ROBOT_BEHIND = 0.5
+ROBOT_BEHIND_SIDESTEP = 0.4
+WALL_A = 3.0
+WALL_B = 0.2
+BODY_K = 60.0
+ANISOTROPY = 0.35
+NEIGHBOR_RANGE = 3.0
+MAX_SPEED_FACTOR = 1.3
 
-# --- Route following ---------------------------------------------------------
-LOOKAHEAD_POINTS = 4    # aim this many route points (about 2 m) ahead
-ARRIVE_M = 0.75         # trip done within this distance of its end
-OFF_ROUTE_M = 3.0       # pushed this far off the route: plan a new trip
-STUCK_S = 4.0           # walking slower than STUCK_SPEED this long: plan a new trip
+LOOKAHEAD_POINTS = 4
+ARRIVE_M = 0.75
+OFF_ROUTE_M = 3.0
+STUCK_S = 4.0
 STUCK_SPEED = 0.1
-WALL_FIELD_RES = 0.2    # m: cell size of the distance-to-wall field
+WALL_FIELD_RES = 0.2
 
 
 def walking_grid(grid, png_path=cg.DEFAULT_MAP):
@@ -84,7 +81,6 @@ class Crowd:
         self.grid = walking_grid(grid, png_path)
         self.trip_m = trip_m
 
-        # Walkable coarse cells near the route (the same cells plan_route uses)
         prep = cg._prepare(self.grid, 0.5, None, 1.0, cg.SMOOTH_M, cg.MAX_GRADE,
                            agent_radius=PED_RADIUS)
         main, res_c = prep['main'], prep['res_c']
@@ -104,16 +100,15 @@ class Crowd:
         self.walkable = cg.free_mask(self.grid)
         pick = self.rng.choice(len(self.candidates), size=n, replace=len(self.candidates) < n)
         self.pos = self.candidates[pick] + self.rng.uniform(-0.15, 0.15, (n, 2))
-        for i in range(n):              # a nudge must not put anyone into a wall
+        for i in range(n):
             if not self.valid_position(self.pos[i]):
                 self.pos[i] = self.candidates[pick[i]]
         self.vel = np.zeros((n, 2))
         self.speed = self.rng.uniform(speed[0], speed[1], n)
-        self.paths = [None] * n          # current trip of each walking pedestrian
-        self.along = np.zeros(n)         # route point each pedestrian has reached
-        self.stuck_s = np.zeros(n)       # how long each has been (nearly) stopped
+        self.paths = [None] * n
+        self.along = np.zeros(n)
+        self.stuck_s = np.zeros(n)
 
-        # Distance from every point to the nearest wall, for the wall push
         step = max(1, int(round(WALL_FIELD_RES / self.grid.resolution)))
         coarse = self.walkable[::step, ::step].astype(np.uint8)
         self.wall_res = step * self.grid.resolution
@@ -123,7 +118,6 @@ class Crowd:
     def __len__(self):
         return len(self.pos)
 
-    # --- Adding, removing and moving people (used by the Pygame window) -------
 
     def add_pedestrian(self, position, speed=0.0):
         self.pos = np.vstack([self.pos, position])
@@ -148,7 +142,6 @@ class Crowd:
         self.along[index] = 0.0
         self.stuck_s[index] = 0.0
 
-    # --- Trips ---------------------------------------------------------------
 
     def _new_trip(self, i):
         """Send pedestrian i along the sidewalks to a random point trip_m away."""
@@ -166,7 +159,7 @@ class Crowd:
             self.along[i] = 0.0
             self.stuck_s[i] = 0.0
             return
-        self.paths[i] = None            # nowhere to go from here: stand this step
+        self.paths[i] = None
 
     def _target(self, i):
         """The point about 2 m ahead on pedestrian i's route, or None after a new trip
@@ -182,7 +175,6 @@ class Crowd:
             path = self.paths[i]
             if path is None:
                 return None
-        # Progress: the closest route point a little ahead of the last one reached
         k = int(self.along[i])
         window = path[k:k + 30]
         j = int(np.argmin(np.linalg.norm(window - self.pos[i], axis=1)))
@@ -192,14 +184,12 @@ class Crowd:
         self.along[i] = k + j
         return path[min(k + j + LOOKAHEAD_POINTS, len(path) - 1)]
 
-    # --- Forces --------------------------------------------------------------
 
     def _wall_push(self, p):
         """Push (m/s^2) away from the nearest walls for points p (m, 2)."""
         r = np.clip((p[:, 1] / self.wall_res).astype(int), 1, self.wall_dist.shape[0] - 2)
         c = np.clip((p[:, 0] / self.wall_res).astype(int), 1, self.wall_dist.shape[1] - 2)
         d = self.wall_dist[r, c]
-        # Direction in which the distance to the wall grows (central differences)
         gx = self.wall_dist[r, c + 1] - self.wall_dist[r, c - 1]
         gy = self.wall_dist[r + 1, c] - self.wall_dist[r - 1, c]
         g = np.c_[gx, gy]
@@ -216,14 +206,12 @@ class Crowd:
         front pushes harder than someone behind (anisotropy)."""
         n = diff / np.maximum(dist, 1e-9)[..., None]
         strength = a * np.exp((reach - dist) / b)
-        cos_phi = -np.einsum('mkd,md->mk', n, heading)        # 1 = other is straight ahead
+        cos_phi = -np.einsum('mkd,md->mk', n, heading)
         weight = ANISOTROPY + (1 - ANISOTROPY) * (1 + cos_phi) / 2
         strength = np.where(dist < NEIGHBOR_RANGE, strength * weight, 0.0)
-        # Bodies in contact push back hard, whatever the direction
         strength = strength + BODY_K * np.maximum(reach - dist, 0.0)
         return np.einsum('mk,mkd->md', strength, n)
 
-    # --- One time step ---------------------------------------------------------
 
     def _robot_push(self, p, v, heading, robot_pos, robot_vel, reach):
         """Push (m/s^2) on walkers at p (velocities v, walking directions
@@ -233,19 +221,16 @@ class Crowd:
         seconds if both keep going (not just where it is now), with a wide
         personal space, and step to the side when it comes toward them, so they
         are out of its way before it gets there."""
-        rel = p - robot_pos                       # robot -> person, now
-        dv = v - robot_vel                        # how that vector changes per second
+        rel = p - robot_pos
+        dv = v - robot_vel
         dv2 = np.sum(dv * dv, axis=1)
-        # Time of closest approach in the next ROBOT_LOOKAHEAD seconds
         t = np.where(dv2 > 1e-9, -np.sum(rel * dv, axis=1) / np.maximum(dv2, 1e-9), 0.0)
         t = np.clip(t, 0.0, ROBOT_LOOKAHEAD)
         closest = rel + dv * t[:, None]
         d_now = np.linalg.norm(rel, axis=1)
         d_min = np.maximum(np.linalg.norm(closest, axis=1), 1e-9)
-        n = closest / d_min[:, None]              # away from the robot at closest approach
+        n = closest / d_min[:, None]
 
-        # Robot ahead of the person counts fully, behind partly (more than
-        # another person behind would: people hear a robot coming)
         to_robot = -rel / np.maximum(d_now, 1e-9)[:, None]
         cos_phi = np.sum(to_robot * heading, axis=1)
         weight = ROBOT_BEHIND + (1 - ROBOT_BEHIND) * (1 + cos_phi) / 2
@@ -254,18 +239,12 @@ class Crowd:
         strength = np.where(d_now < ROBOT_RANGE, strength, 0.0)
         push = strength[:, None] * n
 
-        # Bodies in contact push back hard
         push += ((BODY_K * np.maximum(reach - d_now, 0.0))[:, None]
                  * rel / np.maximum(d_now, 1e-9)[:, None])
 
-        # Step aside: if the robot is getting closer, push the person sideways
-        # (perpendicular to their walking direction), away from the robot's
-        # side; if it is dead ahead or dead behind, to their left. Fully when
-        # it comes toward them, more gently when it catches up from behind,
-        # so they let it pass
         approaching = (np.sum(rel * dv, axis=1) < 0) & (d_now < ROBOT_RANGE)
-        side = np.c_[-heading[:, 1], heading[:, 0]]            # their left
-        lean = np.sign(np.sum(rel * side, axis=1))             # +1: robot is to their right
+        side = np.c_[-heading[:, 1], heading[:, 0]]
+        lean = np.sign(np.sum(rel * side, axis=1))
         lean = np.where(lean == 0, 1.0, lean)
         facing = np.where(cos_phi > 0, cos_phi, ROBOT_BEHIND_SIDESTEP * -cos_phi)
         aside = SIDESTEP_A * np.exp((reach - d_min) / ROBOT_B) * facing
@@ -289,27 +268,24 @@ class Crowd:
         if len(walking) == 0:
             return
 
-        # 1. Pull toward the next point on each person's route
         force = np.zeros((len(walking), 2))
         heading = np.zeros((len(walking), 2))
         for m, i in enumerate(walking):
             target = self._target(i)
             if target is None:
-                force[m] = -self.vel[i] / RELAX_TIME          # nowhere to go: slow down
+                force[m] = -self.vel[i] / RELAX_TIME
                 continue
             to_target = target - self.pos[i]
             e = to_target / max(np.linalg.norm(to_target), 1e-9)
             heading[m] = e
             force[m] = (self.speed[i] * e - self.vel[i]) / RELAX_TIME
 
-        # 2. Push away from other people (walking or standing)
         p = self.pos[walking]
         diff = p[:, None, :] - self.pos[None, :, :]
         dist = np.linalg.norm(diff, axis=2)
-        dist[np.arange(len(walking)), walking] = np.inf      # nobody pushes themselves
+        dist[np.arange(len(walking)), walking] = np.inf
         force += self._repulsion(diff, dist, 2 * PED_RADIUS, PEOPLE_A, PEOPLE_B, heading)
 
-        # ... and away from the robot, anticipating where it is going
         if robot_pos is not None:
             force += self._robot_push(p, self.vel[walking], heading,
                                       np.asarray(robot_pos, dtype=float),
@@ -317,10 +293,8 @@ class Crowd:
                                       else np.asarray(robot_vel, dtype=float),
                                       PED_RADIUS + robot_radius)
 
-        # 3. Push away from walls and buildings
         force += self._wall_push(p)
 
-        # Update velocities and positions
         for m, i in enumerate(walking):
             v = self.vel[i] + force[m] * dt
             vmax = MAX_SPEED_FACTOR * self.speed[i]
@@ -329,11 +303,8 @@ class Crowd:
                 v = v * (vmax / s)
             new = self.pos[i] + v * dt
             if self._overlaps_more(i, new, robot_pos, robot_radius):
-                # Someone is in the way: step sideways around them if there is
-                # room, otherwise wait
                 new, v = self._sidestep(i, v, dt, robot_pos, robot_radius)
             elif not self.valid_position(new):
-                # Slide along the wall instead of walking into it
                 slide_x = self.pos[i] + np.array([v[0] * dt, 0.0])
                 slide_y = self.pos[i] + np.array([0.0, v[1] * dt])
                 if self.valid_position(slide_x):
@@ -345,7 +316,6 @@ class Crowd:
             self.pos[i] = new
             self.vel[i] = v
 
-            # Stuck for a while (e.g. in a jam): try a different trip
             self.stuck_s[i] = self.stuck_s[i] + dt if np.linalg.norm(v) < STUCK_SPEED else 0.0
             if self.stuck_s[i] > STUCK_S:
                 self._new_trip(i)

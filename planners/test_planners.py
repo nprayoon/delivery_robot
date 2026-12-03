@@ -18,9 +18,9 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-import campus_grid as cg                       # noqa: E402
-from planners.astar import astar               # noqa: E402
-from planners.problem import PlanningProblem   # noqa: E402
+import campus_grid as cg
+from planners.astar import astar
+from planners.problem import PlanningProblem
 
 DELIVERIES = [('Cohon University Center', 'Doherty Hall'),
               ('Hunt Library', 'Wean Hall'),
@@ -48,12 +48,10 @@ def main():
         path = astar(problem)
         dt = time.perf_counter() - t0
         e = check_path(problem, path)
-        # the cost A* minimized equals the problem's own cost of the path
         assert abs(problem.path_cost(path) - e['cost']) < 1e-6
         print(f"{pickup} -> {dropoff}: {e['length_m']:.0f} m, cost {e['cost']:.0f}, "
               f"steepest {e['max_grade'] * 100:.1f}% ({dt:.1f} s)")
 
-    # Obstacles: a person standing on the route must be avoided
     problem = PlanningProblem.between_buildings(*DELIVERIES[0])
     route = astar(problem)
     blocker = route[len(route) // 2]

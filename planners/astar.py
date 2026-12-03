@@ -29,7 +29,6 @@ def astar(problem):
     """
     start, goal = problem.start, problem.goal
     H, W = problem.drivable.shape
-    # Local copies, so the inner loop below stays fast
     free = problem.drivable & ~problem.blocked
     z, edge, res = problem.z, problem.edge, problem.res
     climb_w, descent_w, max_grade = problem.climb_weight, problem.descent_weight, problem.max_grade
@@ -37,10 +36,10 @@ def astar(problem):
     steep_w = STEEP_WEIGHT if problem.uses_elevation else 0.0
     sqrt2 = np.sqrt(2.0)
 
-    cost = {start: 0.0}          # g: best known cost from the start
-    came = {start: None}         # parent of each cell on its best path
+    cost = {start: 0.0}
+    came = {start: None}
     queue = [(problem.heuristic(start), start)]
-    closed = set()               # cells already expanded
+    closed = set()
     while queue:
         _, cur = heapq.heappop(queue)
         if cur == goal:
@@ -53,7 +52,6 @@ def astar(problem):
                 nb = (cur[0] + dr, cur[1] + dc)
                 if not ((dr or dc) and 0 <= nb[0] < H and 0 <= nb[1] < W and free[nb]):
                     continue
-                # Same formula as problem.move_cost(cur, nb), written out for speed
                 L = (sqrt2 if dr and dc else 1.0) * res
                 dz = z[nb] - z[cur]
                 grade = abs(dz) / L

@@ -33,17 +33,17 @@ from pedestrians import PED_RADIUS, Crowd
 
 HERE = Path(__file__).resolve().parent
 
-DT = 0.1                 # simulation step (s)
-V_MAX = 1.6              # robot top speed (m/s), about a sidewalk delivery robot's
-A_MAX = 1.0              # robot acceleration / braking limit (m/s^2)
-ROBOT_RADIUS = 0.35      # m (0.7 m across, about a sidewalk delivery robot)
-SENSOR_RANGE = 8.0       # robot sees pedestrians this far away (m)
-PASS_CLEARANCE = ROBOT_RADIUS + PED_RADIUS + 0.3   # center-to-center when passing (m)
-STOP_MARGIN = 0.2        # room left between robot and person after braking (m)
-REPLAN_EVERY = 1.0       # replan at most this often (s)
-MEMORY_MOVING = 3.0      # remember a walking person this long after last seeing them (s)
-STILL_SPEED = 0.2        # someone slower than this (m/s) counts as standing still
-NEAR_MISS = 0.2          # gap between robot and person counted as a near-miss (m)
+DT = 0.1
+V_MAX = 1.6
+A_MAX = 1.0
+ROBOT_RADIUS = 0.35
+SENSOR_RANGE = 8.0
+PASS_CLEARANCE = ROBOT_RADIUS + PED_RADIUS + 0.3
+STOP_MARGIN = 0.2
+REPLAN_EVERY = 1.0
+MEMORY_MOVING = 3.0
+STILL_SPEED = 0.2
+NEAR_MISS = 0.2
 
 
 def _arc(path):
@@ -74,12 +74,11 @@ def run(gt, elev, elev_res, route, goal_xy, crowd, max_time=None, record_every=2
     last_replan = -1e9
     m = {'stopped_s': 0.0, 'replans': 0, 'replan_failures': 0, 'min_gap_m': np.inf,
          'near_misses': 0, 'contacts': 0, 'driven_m': 0.0}
-    close_now = np.zeros(len(crowd), dtype=bool)     # within NEAR_MISS last step
-    touching_now = np.zeros(len(crowd), dtype=bool)  # overlapping the robot last step
+    close_now = np.zeros(len(crowd), dtype=bool)
+    touching_now = np.zeros(len(crowd), dtype=bool)
     frames, trail = [], [path[0].copy()]
     next_frame = 0.0
     status = 'driving'
-    # What the robot remembers about each person it has seen
     known_pos = np.zeros((len(crowd), 2))
     known_t = np.full(len(crowd), -np.inf)
     known_moving = np.zeros(len(crowd), dtype=bool)
@@ -96,7 +95,6 @@ def run(gt, elev, elev_res, route, goal_xy, crowd, max_time=None, record_every=2
         dist = np.linalg.norm(rel, axis=1)
         seen = dist < SENSOR_RANGE
 
-        # Update memory: where each seen person is, and whether they are walking
         idx = np.flatnonzero(seen)
         before = np.isfinite(known_t[idx])
         moved = np.linalg.norm(crowd.pos[idx] - known_pos[idx], axis=1)
@@ -106,7 +104,6 @@ def run(gt, elev, elev_res, route, goal_xy, crowd, max_time=None, record_every=2
         known_t[idx] = t
         remembered = np.isfinite(known_t) & (~known_moving | (t - known_t < MEMORY_MOVING))
 
-        # Is a seen pedestrian on the path ahead? Then plan around everyone remembered.
         ahead = path[(arc >= s) & (arc <= ahead_end)]
         conflict = False
         if seen.any() and len(ahead):
@@ -123,9 +120,8 @@ def run(gt, elev, elev_res, route, goal_xy, crowd, max_time=None, record_every=2
                 s = 0.0
                 m['replans'] += 1
             except RuntimeError:
-                m['replan_failures'] += 1          # no way past: wait for now
+                m['replan_failures'] += 1
 
-        # Brake for anyone in the robot's lane within its stopping distance
         along = rel @ heading
         across = np.abs(rel[:, 0] * heading[1] - rel[:, 1] * heading[0])
         in_lane = across < ROBOT_RADIUS + PED_RADIUS + 0.1
@@ -142,14 +138,13 @@ def run(gt, elev, elev_res, route, goal_xy, crowd, max_time=None, record_every=2
         status = 'stopped: person in the way' if blocked else (
             'replanned around people' if t - last_replan < 1.5 and m['replans'] else 'driving')
 
-        # Safety metrics: gap = distance between the edges of robot and person
         pos = _at(path, arc, s)
         gap = np.linalg.norm(crowd.pos - pos, axis=1) - ROBOT_RADIUS - PED_RADIUS
         if len(gap):
             m['min_gap_m'] = min(m['min_gap_m'], float(gap.min()))
             close = gap < NEAR_MISS
             touching = gap < 0
-            m['near_misses'] += int((close & ~close_now).sum())   # count each approach once
+            m['near_misses'] += int((close & ~close_now).sum())
             m['contacts'] += int((touching & ~touching_now).sum())
             close_now, touching_now = close, touching
         trail.append(pos.copy())
@@ -196,12 +191,9 @@ def save_animation(result, rgb, cell, out, window_m=50.0, fps=6):
     H, W = rgb.shape[:2]
     half = int(window_m / 2 / cell) + 2
     fig, ax = plt.subplots(figsize=(6, 6.4))
-    # Only the part of campus around the robot is drawn each frame (fast)
     background = ax.imshow(rgb[:2, :2], origin='lower', interpolation='nearest')
     trail_line, = ax.plot([], [], color='#E8833A', lw=2.5)
     plan_line, = ax.plot([], [], color='#2F6FB0', lw=1.5, ls='--')
-    # Robot and people drawn at their true size (circles in meters)
-    # robot = Circle((0, 0), ROBOT_RADIUS, color='#E8833A', ec='white', lw=1, zorder=5)
     robot_img = plt.imread(HERE / "assets" / "robot.png")
     robot_size = 2.5
     robot = ax.imshow(
@@ -218,7 +210,6 @@ def save_animation(result, rgb, cell, out, window_m=50.0, fps=6):
 
 
     sensor = Circle((0, 0), SENSOR_RANGE, fill=False, ec='#E8833A', ls=':', lw=1)
-    # ax.add_patch(robot)
     ax.add_patch(sensor)
     people = [Circle((0, 0), PED_RADIUS, lw=0.8, zorder=4) for _ in result['frames'][0]['peds']]
     for p in people:
@@ -245,8 +236,6 @@ def save_animation(result, rgb, cell, out, window_m=50.0, fps=6):
         n = int(round(f['t'] / DT))
         trail_line.set_data(trail[:n + 1, 0], trail[:n + 1, 1])
         plan_line.set_data(f['path_ahead'][:, 0], f['path_ahead'][:, 1])
-        # robot.center = (x, y)
-        # sensor.center = (x, y)
         theta = np.arctan2(f['heading'][1], f['heading'][0])
         transform = (
             Affine2D()
@@ -280,7 +269,7 @@ def save_map_animation(result, rgb, cell, start, goal, out, fps=6, shrink=3):
     from matplotlib.patches import Circle
     from matplotlib.transforms import Affine2D
 
-    small = rgb[::shrink, ::shrink]          # the whole map, drawn once per frame
+    small = rgb[::shrink, ::shrink]
     H, W = rgb.shape[:2]
     W_m, H_m = W * cell, H * cell
     fig, ax = plt.subplots(figsize=(7.5, 7.6))
@@ -293,10 +282,8 @@ def save_map_animation(result, rgb, cell, start, goal, out, fps=6, shrink=3):
     ax.plot(*goal['delivery_xy'], '*', color='#E63946', ms=15, mec='white', mew=1, zorder=6)
     sensor = Circle((0, 0), SENSOR_RANGE, fill=False, ec='#E8833A', lw=1)
     ax.add_patch(sensor)
-    # Small bright points: at whole-map scale a real-size person is under a pixel
     peds_seen = ax.scatter([], [], s=7, c='#FFD23F', linewidths=0, zorder=5)
     peds_far = ax.scatter([], [], s=5, c='#4CC9F0', linewidths=0, zorder=4)
-    # robot = ax.scatter([], [], s=90, c='#E8833A', edgecolors='white', linewidths=1.5, zorder=7)
     
     robot_img = plt.imread(HERE / "assets" / "robot.png")
     robot_size = 15.0
@@ -327,7 +314,6 @@ def save_map_animation(result, rgb, cell, start, goal, out, fps=6, shrink=3):
         n = int(round(f['t'] / DT))
         trail_line.set_data(trail[:n + 1, 0], trail[:n + 1, 1])
         route_line.set_data(f['path_ahead'][:, 0], f['path_ahead'][:, 1])
-        # robot.set_offsets([f['pos']])
         x, y = f['pos']
         theta = np.arctan2(
             f['heading'][1],
@@ -423,9 +409,9 @@ def simulate(pickup, dropoff, n_peds=20, ped_speed=0.0, floor=None, from_floor=N
     save_overview(result, rgb, cell, start, goal, crowd_start, out_dir / 'simulation.png')
     print(f"Saved {out_dir / 'simulation.png'}")
     if gif:
-        for name, draw in (('simulation_follow.gif',      # zoomed in, follows the robot
+        for name, draw in (('simulation_follow.gif',
                             lambda o: save_animation(result, rgb, cell, o)),
-                           ('simulation_map.gif',         # zoomed out, whole campus map
+                           ('simulation_map.gif',
                             lambda o: save_map_animation(result, rgb, cell, start, goal, o))):
             t0 = time.perf_counter()
             draw(out_dir / name)

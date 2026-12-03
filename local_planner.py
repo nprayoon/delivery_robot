@@ -10,36 +10,30 @@ from robot_model import (
 from pedestrians import PED_RADIUS
 
 
-# Motion primitive settings
-PREDICTION_TIME = 2.0    # s: how far ahead each candidate is simulated. Short
-                         # enough that a candidate fits on a bending sidewalk
+PREDICTION_TIME = 2.0
 PREDICTION_DT = 0.1
 
-PED_BUFFER = 0.1         # extra room used when replanning around people
+PED_BUFFER = 0.1
 
-SMOOTHNESS_WEIGHT = 0.6  # cost per rad/s of change from the current turn rate
+SMOOTHNESS_WEIGHT = 0.6
 
-# People are a cost, not walls: only actually touching someone is forbidden.
-# Passing close costs PEOPLE_WEIGHT at touching distance, fading over
-# PEOPLE_SCALE meters, so the robot leaves room when it can and squeezes past
-# when it must.
 PEOPLE_WEIGHT = 3.0
-PEOPLE_SCALE = 0.7       # m
+PEOPLE_SCALE = 0.7
 
-# Route-following candidates: simulate the path follower itself at these
-# fractions of its speed, so at least some candidates bend with the sidewalk
 FOLLOW_SCALES = (1.0, 0.75, 0.5, 0.25)
 
-# When no candidate is safe for the whole horizon
-MIN_SAFE_TIME = 0.5      # s: below this, don't drive at all; turn toward the target
-CREEP_SAFE_TIME = 1.0    # s: creep forward if some move stays safe this long...
-REVERSE_SPEED = -0.3     # m/s: ...otherwise try backing away from the wall at this speed
-REVERSE_TIME = 1.0       # s: length of the reverse moves tried
-ROOM_RADIUS = ROBOT_RADIUS + 0.6   # m: how far around the robot "room" is measured
-FALLBACK_SPEED = 0.5     # drive the longest-safe candidate at this fraction of its speed
-TURN_GAIN = 2.0          # turn-in-place rate per radian of heading error
-WAIT_FOR_PEOPLE_M = 3.0  # m: with someone this close, wait instead of creeping
-MIN_TURN = 0.6           # rad/s: slowest turn when turning on the spot to get free
+MIN_SAFE_TIME = 0.5
+CREEP_SAFE_TIME = 1.0
+REVERSE_SPEED = -1.0
+REVERSE_TIME = 2.0
+BACKUP_MIN_SAFE = 0.3
+BACKING_COOLDOWN = 2.0
+BACKUP_WALL_GAP = 0.5
+REVERSE_MAX_TIME = 6.0
+FALLBACK_SPEED = 0.5
+TURN_GAIN = 2.0
+WAIT_FOR_PEOPLE_M = 3.0
+MIN_TURN = 0.6
 
 
 class LocalPlanner:
@@ -49,6 +43,10 @@ class LocalPlanner:
         self.collision_checker = collision_checker
         self.trajectories = []
         self.best_trajectory = None
+
+        self.backing = False
+        self.backing_time = 0.0
+        self.backing_cooldown = 0.0
 
     def _copy(self, robot):
         predicted = Robot(robot.x, robot.y, robot.theta)
@@ -91,7 +89,6 @@ class LocalPlanner:
         for _ in range(steps):
 
             v, omega = follower.steer(predicted)
-            # Same path at a lower speed: scale the turn rate with the speed
             v, omega = scale * v, scale * omega
             if first is None:
                 first = (v, omega)
@@ -113,20 +110,18 @@ class LocalPlanner:
         close to people without touching is allowed here; people_cost makes
         it expensive instead."""
 
-        min_clearance = ROBOT_RADIUS + PED_RADIUS          # touching
+        min_clearance = ROBOT_RADIUS + PED_RADIUS
 
         best_overlap = self.collision_checker.overlap(*trajectory[0])
         best_gap = None
 
         for i, point in enumerate(trajectory):
 
-            # Walls and buildings: never get deeper in than the robot has been
             overlap = self.collision_checker.overlap(point[0], point[1])
             if i > 0 and overlap > 0 and overlap >= best_overlap:
                 return i
             best_overlap = min(best_overlap, overlap)
 
-            # Pedestrians, where they will be at this time (constant velocity)
             if len(pedestrians) > 0:
 
                 t = i * PREDICTION_DT
@@ -151,32 +146,26 @@ class LocalPlanner:
         t = np.arange(len(trajectory))[:, None, None] * PREDICTION_DT
         predicted = pedestrians[None, :, :] + pedestrian_velocities[None, :, :] * t
         gap = np.linalg.norm(predicted - trajectory[:, None, :], axis=2)
-        gap -= ROBOT_RADIUS + PED_RADIUS                       # 0 = touching
+        gap -= ROBOT_RADIUS + PED_RADIUS
         closeness = np.exp(-np.maximum(gap, 0.0) / PEOPLE_SCALE)
         return float(PEOPLE_WEIGHT * closeness.sum(axis=1).mean())
 
-    def _back_off(self, robot, pedestrians, pedestrian_velocities):
-        """A short reverse move that stays safe and ends with the most room
-        around the robot, or None if no reverse move is safe.
+    def _wall_gap_ok(self, point):
+        """True if the robot at point is at least BACKUP_WALL_GAP from every wall
+        (edge of the robot to the wall)."""
+        return self.collision_checker.overlap(point[0], point[1],
+                                              ROBOT_RADIUS + BACKUP_WALL_GAP) == 0
 
-        "Room" is measured as how many blocked cells lie within ROOM_RADIUS of
-        the end point (fewer = more open)."""
-        best = None
-        for omega_cmd in np.linspace(-OMEGA_MAX, OMEGA_MAX, 7):
-            trajectory = self.predict_trajectory(robot, REVERSE_SPEED, omega_cmd)
-            trajectory = trajectory[:int(round(REVERSE_TIME / PREDICTION_DT)) + 1]
-            if self.safe_steps(trajectory, pedestrians,
-                               pedestrian_velocities) < len(trajectory):
-                continue
-            end = trajectory[-1]
-            crowding = self.collision_checker.overlap(end[0], end[1], ROOM_RADIUS)
-            key = (crowding, abs(omega_cmd))          # most room, then least turning
-            if best is None or key < best[0]:
-                best = (key, omega_cmd, trajectory)
-        if best is None:
+    def _back_off(self, robot, pedestrians, pedestrian_velocities, follower=None):
+        """Back up in a straight line (no steering), or None if that isn't safe
+        for at least BACKUP_MIN_SAFE seconds (a wall or person behind)."""
+        trajectory = self.predict_trajectory(robot, REVERSE_SPEED, 0.0)
+        trajectory = trajectory[:int(round(REVERSE_TIME / PREDICTION_DT)) + 1]
+        n_safe = self.safe_steps(trajectory, pedestrians, pedestrian_velocities)
+        if n_safe * PREDICTION_DT < BACKUP_MIN_SAFE:
             return None
-        self.best_trajectory = best[2]
-        return REVERSE_SPEED, best[1]
+        self.best_trajectory = trajectory[:n_safe]
+        return REVERSE_SPEED, 0.0
 
     def is_safe(self, trajectory, pedestrians, pedestrian_velocities):
 
@@ -196,8 +185,6 @@ class LocalPlanner:
         self.trajectories = []
         self.best_trajectory = None
 
-        # Candidate linear velocities: finer near Pure Pursuit's speed, so
-        # a small slowdown stays small instead of dropping to 60%
         velocities = np.unique([
             0.0,
             0.3 * v_ref,
@@ -207,7 +194,6 @@ class LocalPlanner:
             v_ref
         ])
 
-        # Candidate angular velocities
         angular_velocities = np.unique(
             np.r_[
                 np.linspace(
@@ -219,7 +205,6 @@ class LocalPlanner:
             ]
         )
 
-        # Every candidate: (trajectory, the command to send now)
         candidates = [
             (self.predict_trajectory(robot, v_cmd, omega_cmd), v_cmd, omega_cmd)
             for v_cmd in velocities
@@ -236,8 +221,6 @@ class LocalPlanner:
         best_v = 0.0
         best_omega = 0.0
 
-        # Fallback if nothing is safe for the whole horizon: the candidate that
-        # stays safe longest (ties broken by cost)
         longest = (-1, np.inf, 0.0, 0.0, None)
 
         for trajectory, v_cmd, omega_cmd in candidates:
@@ -253,27 +236,21 @@ class LocalPlanner:
                 (trajectory, safe)
             )
 
-            # Distance from final point (or the last safe point) to target
             end = trajectory[max(n_safe - 1, 0)]
             target_cost = np.linalg.norm(
                 end - target
             )
 
-            # Prefer forward movement
             speed_cost = V_MAX - v_cmd
 
-            # Prefer steering like the path follower...
             steering_cost = abs(
                 omega_cmd - omega_ref
             )
 
-            # ...and close to the current turn rate, so the robot doesn't
-            # flick between hard left and hard right
             smoothness_cost = abs(
                 omega_cmd - robot.omega
             )
 
-            # Keep a comfortable distance from people (not a wall: a cost)
             people_cost = self.people_cost(
                 trajectory[:max(n_safe, 1)],
                 pedestrians,
@@ -303,48 +280,53 @@ class LocalPlanner:
 
                 self.best_trajectory = trajectory
 
-        # A path safe for the whole horizon that actually moves: take it
-        if self.best_trajectory is not None and best_v > 0:
+        forward_ok = self.best_trajectory is not None and best_v > 0
+
+        if self.backing:
+            clear = self._wall_gap_ok(robot.pos)
+            done = clear or self.backing_time >= REVERSE_MAX_TIME
+            if not done:
+                saved = self.best_trajectory
+                backing = self._back_off(robot, pedestrians, pedestrian_velocities, follower)
+                if backing is not None:
+                    self.backing_time += PREDICTION_DT
+                    return backing
+                self.best_trajectory = saved
+            self.backing = False
+            self.backing_cooldown = BACKING_COOLDOWN
+        self.backing_cooldown = max(0.0, self.backing_cooldown - PREDICTION_DT)
+
+        if forward_ok:
             return best_v, best_omega
 
-        # Standing still is safe and a person is close: they are probably
-        # crossing in front, so wait for them (the stuck timer replans if they
-        # never move)
         if self.best_trajectory is not None and len(pedestrians) > 0:
             nearest = np.min(np.linalg.norm(pedestrians - robot.pos, axis=1))
             if nearest < WAIT_FOR_PEOPLE_M:
                 return 0.0, 0.0
 
-        # Otherwise don't freeze. Drive slowly along the candidate that stays
-        # safe longest, if it stays safe for a good while...
         n_safe, _, v_cmd, omega_cmd, trajectory = longest
         if n_safe * PREDICTION_DT >= CREEP_SAFE_TIME:
             self.best_trajectory = trajectory
             return FALLBACK_SPEED * v_cmd, omega_cmd
 
-        # ...or back away: pressed against a wall or corner, every forward move
-        # scrapes it, so reverse a little into the open, toward the most room
-        backing = self._back_off(robot, pedestrians, pedestrian_velocities)
+        backing = None
+        if self.backing_cooldown <= 0:
+            backing = self._back_off(robot, pedestrians, pedestrian_velocities, follower)
         if backing is not None:
+            self.backing = True
+            self.backing_time = PREDICTION_DT
             return backing
 
-        # ...or creep forward along a shorter safe stretch
         if n_safe * PREDICTION_DT >= MIN_SAFE_TIME:
             self.best_trajectory = trajectory
             return FALLBACK_SPEED * v_cmd, omega_cmd
 
-        # ...or turn on the spot, so the next try starts facing a direction the
-        # robot can actually go. Turn the way Pure Pursuit is steering: its
-        # target is checked to be reachable in a straight line, while this
-        # planner's target can be around a corner, straight through a wall.
         if abs(omega_ref) > 0.05:
             omega = omega_ref
         else:
             dx, dy = np.asarray(target) - robot.pos
             error = (np.arctan2(dy, dx) - robot.theta + np.pi) % (2 * np.pi) - np.pi
             omega = TURN_GAIN * error
-        # Always actually turn: facing straight at a wall, a tiny turn rate
-        # would leave the robot stuck forever
         if abs(omega) < MIN_TURN:
             omega = MIN_TURN if omega >= 0 else -MIN_TURN
         self.best_trajectory = None
