@@ -57,117 +57,93 @@ batch_index = 0
 
 if BATCH_MODE:
     os.environ["SDL_VIDEODRIVER"] = "dummy"
-
 pygame.init()
-
+# Set display size and mode
 if BATCH_MODE:
     WIDTH, HEIGHT = 1920, 1080
-else:
-    display_info = pygame.display.Info()
-    WIDTH = display_info.current_w
-    HEIGHT = display_info.current_h
-
-if BATCH_MODE:
     screen = pygame.display.set_mode((WIDTH, HEIGHT))
 else:
+    display_info = pygame.display.Info()
+    WIDTH, HEIGHT = display_info.current_w, display_info.current_h
     screen = pygame.display.set_mode((WIDTH, HEIGHT), pygame.FULLSCREEN)
 
 MARGIN = 15
 GAP = 15
 TITLE_HEIGHT = 35
 
-
 pygame.display.set_caption("CMU Delivery Robot Simulation")
-
 clock = pygame.time.Clock()
 
+#Load campus map, elevation data, and planning tools
 gt, meta = cg.load_campus_grid()
 collision_checker = CollisionChecker(gt)
 route_smoother = RouteSmoother(gt)
 elev, elev_res = cg.load_elevation()
 
+#Convert the campus map into a Pygame surface
 rgb, cell = _background(gt, cg.DEFAULT_MAP, step=1)
 map_rgb = rgb
-
-rgb = np.flipud(rgb)
-rgb = np.transpose(rgb, (1, 0, 2))
-
+rgb = np.transpose(np.flipud(rgb), (1, 0, 2))
 campus_map = pygame.surfarray.make_surface(rgb)
 
-
-map_width = campus_map.get_width()
-map_height = campus_map.get_height()
+#Calculate panel dimensions
+map_width, map_height = campus_map.get_size()
 available_width = WIDTH - 2 * MARGIN - GAP
 available_height = HEIGHT - 2 * MARGIN - TITLE_HEIGHT
 map_aspect = map_width / map_height
-MAIN_HEIGHT = min(
-    available_height,
-    int(available_width / (map_aspect + 0.6))
-)
 
+MAIN_HEIGHT = min(available_height, int(available_width / (map_aspect + 0.6)))
 MAIN_WIDTH = int(MAIN_HEIGHT * map_aspect)
-FOLLOW_SIZE = min(
-    available_width - MAIN_WIDTH,
-    available_height
-)
-FOLLOW_SIZE = min(FOLLOW_SIZE, HEIGHT - 470)
+FOLLOW_SIZE = min(available_width - MAIN_WIDTH, available_height, HEIGHT - 470)
 
+# Set panel positions
 MAIN_X = MARGIN
 MAIN_Y = MARGIN + TITLE_HEIGHT
-
 FOLLOW_X = MAIN_X + MAIN_WIDTH + GAP
 FOLLOW_Y = MAIN_Y
 
-scale = min(
-    MAIN_WIDTH / map_width,
-    MAIN_HEIGHT / map_height
-)
+#Set map scale and zoom limits
+scale = min(MAIN_WIDTH / map_width, MAIN_HEIGHT / map_height)
+BASE_SCALE = scale
 
 zoom = 1.0
-
 MIN_ZOOM = 1.0
 MAX_ZOOM = 20.0
 
-BASE_SCALE = scale
-
+#Initialize camera at the center of the campus map
 MAP_WIDTH_M = map_width * cell
 MAP_HEIGHT_M = map_height * cell
-
 camera_x = MAP_WIDTH_M / 2
 camera_y = MAP_HEIGHT_M / 2
 
+#Initialize interaction states
 dragging = False
 follow_robot = False
 selected_pedestrian = None
 
+#Set the viewing area of the robot-following panel
 FOLLOW_VIEW_M = 12.0
+follow_zoom = FOLLOW_SIZE * cell / (FOLLOW_VIEW_M * BASE_SCALE)
 
-follow_zoom = FOLLOW_SIZE * cell / (
-    FOLLOW_VIEW_M * BASE_SCALE
-)
-
-
-robot_img = pygame.image.load(
-    str(HERE / "assets" / "robot.png")
-).convert_alpha()
-
-
+robot_img = pygame.image.load(str(HERE / "assets" / "robot.png")).convert_alpha()
 FOLLOW_ROBOT_SIZE = 30
 MAIN_ROBOT_SIZE = round(0.8 * FOLLOW_ROBOT_SIZE)
 
-
+#Convert world coordinates to screen coordinates
 def world_to_screen(x, y, cam_x, cam_y, cam_zoom, panel_width, panel_height):
     pixels_per_meter = BASE_SCALE * cam_zoom / cell
     px = panel_width / 2 + (x - cam_x) * pixels_per_meter
     py = panel_height / 2 - (y - cam_y) * pixels_per_meter
     return int(px), int(py)
 
+#Convert screen coordinates to world coordinates
 def screen_to_world(px, py, cam_x, cam_y, cam_zoom, panel_width, panel_height):
     pixels_per_meter = BASE_SCALE * cam_zoom / cell
     world_x = cam_x + (px - panel_width / 2) / pixels_per_meter
     world_y = cam_y - (py - panel_height / 2) / pixels_per_meter
     return np.array([world_x, world_y])
 
+# Convert mouse position to world coordinates
 def mouse_to_world(position):
     if main_rect.collidepoint(position):
         return screen_to_world(position[0] - MAIN_X, position[1] - MAIN_Y, camera_x, camera_y, zoom, MAIN_WIDTH, MAIN_HEIGHT)
@@ -175,6 +151,7 @@ def mouse_to_world(position):
         return screen_to_world(position[0] - FOLLOW_X, position[1] - FOLLOW_Y, x, y, follow_zoom, FOLLOW_SIZE, FOLLOW_SIZE)
     return None
 
+# Find the closest pedestrian within the selection radius
 def find_pedestrian(position, selection_radius):
     if len(crowd) == 0:
         return None
@@ -184,6 +161,7 @@ def find_pedestrian(position, selection_radius):
         return int(nearest)
     return None
 
+# Check if a pedestrian can be placed at a given position
 def valid_pedestrian_position(position):
     if pedestrian_collision_checker.is_collision(position[0], position[1], radius=PED_RADIUS):
         return False
@@ -192,6 +170,7 @@ def valid_pedestrian_position(position):
         return False
     return True
 
+# Draw the visible map based on camera position and zoom
 def draw_map(surface, cam_x, cam_y, cam_zoom):
     panel_width = surface.get_width()
     panel_height = surface.get_height()
@@ -216,6 +195,7 @@ def draw_map(surface, cam_x, cam_y, cam_zoom):
     screen_pos = world_to_screen(world_x, world_y, cam_x, cam_y, cam_zoom, panel_width, panel_height)
     surface.blit(visible_map, screen_pos)
 
+# Draw the planned route and its endpoints
 def draw_route(surface, cam_x, cam_y, cam_zoom):
     panel_width = surface.get_width()
     panel_height = surface.get_height()
@@ -233,11 +213,11 @@ def draw_route(surface, cam_x, cam_y, cam_zoom):
         pygame.draw.circle( surface, (50, 200, 100), points[0], 6)
         pygame.draw.circle(surface, (255, 70, 70), points[-1], 6)
 
+# Print delivery performance metrics
 def print_performance_summary():
     efficiency = initial_route_length / distance_traveled * 100 if delivery_completed and distance_traveled > 0 else None
     final_error = np.linalg.norm(robot.pos - destination)
     entrance_error = np.linalg.norm(robot.pos - goal["delivery_xy"])
-
     print("\n========== DELIVERY PERFORMANCE ==========")
     print(f"Pickup: {start['building']}")
     print(f"Drop-off: {goal['building']}")
@@ -245,21 +225,16 @@ def print_performance_summary():
     print(f"Trial duration: {delivery_time:.2f} s")
     print(f"Initial planned distance: {initial_route_length:.2f} m")
     print(f"Actual distance traveled: {distance_traveled:.2f} m")
-    
     if efficiency is not None:
         print(f"Path efficiency: {efficiency:.2f}%")
     else:
         print("Path efficiency: N/A")
-
-
     print(f"Collision attempts: {collision_attempts}")
     print(f"Near misses: {near_misses}")
-
     if np.isfinite(min_pedestrian_clearance):
         print(f"Minimum pedestrian clearance: {min_pedestrian_clearance:.3f} m")
     else:
         print("Minimum pedestrian clearance: N/A")
-
     print(f"Stopped time: {stopped_time:.2f} s")
     print(f"Successful replans: {replan_count}")
     print(f"Failed replans: {replan_failures}")
@@ -267,40 +242,30 @@ def print_performance_summary():
     print(f"Building entrance error: {entrance_error:.3f} m")
     print("==========================================\n")
 
+# Save a visualization of the planned and actual robot paths
 def save_path_image(out_path):
-    """Save a picture of the delivery: the route A* first planned, the route
-    being followed at the end (if it was replanned), where the robot actually
-    drove, and where the pedestrians are."""
-
     driven = np.asarray(path_history) if len(path_history) else robot.pos[None]
     shown = np.vstack([initial_route, route, driven])
     lo = np.maximum(shown.min(axis=0) - 20.0, 0.0)
     hi = shown.max(axis=0) + 20.0
-
     H, W = map_rgb.shape[:2]
     c0, c1 = int(lo[0] / cell), min(W, int(np.ceil(hi[0] / cell)))
     r0, r1 = int(lo[1] / cell), min(H, int(np.ceil(hi[1] / cell)))
     crop = map_rgb[r0:r1, c0:c1]
-
     fig, ax = plt.subplots(figsize=(9, 9))
     ax.imshow(crop, origin="lower", interpolation="nearest",
               extent=[c0 * cell, c1 * cell, r0 * cell, r1 * cell])
-
     ax.plot(*driven.T, color="#E8833A", lw=5, alpha=0.85, label="path the robot drove")
     ax.plot(*initial_route.T, color="#2F6FB0", lw=1.6, ls="--", label="route as first planned")
     if len(route) != len(initial_route) or not np.allclose(route, initial_route):
         ax.plot(*route.T, color="#14213D", lw=1.6, ls=":", label="route at the end (replanned)")
-
     if len(crowd):
-        ax.scatter(*crowd.pos.T, s=14, color="#9B41D2", edgecolors="black",
-                   linewidths=0.5, zorder=4, label=f"pedestrians ({len(crowd)}) at the end")
-
+        ax.scatter(*crowd.pos.T, s=14, color="#9B41D2", edgecolors="black", linewidths=0.5, zorder=4, label=f"pedestrians ({len(crowd)}) at the end")
     ax.plot(*initial_route[0], "o", color="#2BB673", ms=11, mec="white", mew=1.5,
             label=f"pickup: {start['building']}")
     ax.plot(*destination, "*", color="#E63946", ms=18, mec="white", mew=1,
             label=f"drop-off: {goal['building']}")
     ax.plot(*robot.pos, "s", color="#E8833A", ms=8, mec="black", mew=1, label="robot at the end")
-
     outcome = (f"delivered in {delivery_time:.0f} s" if delivery_completed
                else f"not delivered ({elapsed_time:.0f} s)")
     ax.set_title(f"{start['building']} to {goal['building']}: {outcome}, "
@@ -310,58 +275,44 @@ def save_path_image(out_path):
     ax.set_aspect("equal")
     ax.set_xlabel("x (m)")
     ax.set_ylabel("y (m)")
-    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.08), ncol=2, frameon=False,
-              fontsize=9)
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.08), ncol=2, frameon=False, fontsize=9)
     fig.savefig(out_path, dpi=150, bbox_inches="tight")
     plt.close(fig)
 
-
+# Save delivery performance data and graphs
 def save_performance_results():
     global results_saved
-    
     if results_saved:
         return
-    
     if BATCH_MODE:
         output_dir = BATCH_OUTPUT_DIR
     else:
         output_dir = HERE / "results"
     output_dir.mkdir(parents=True, exist_ok=True)
-
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-
     csv_path = output_dir / f"delivery_{timestamp}.csv"
-
     with open(csv_path, "w", newline="") as file:
         writer = csv.writer(file)
         writer.writerow(["Time (s)", "Distance Traveled (m)", "Speed (m/s)", "Remaining Distance (m)"])
         writer.writerows(zip(time_history, distance_history, speed_history, remaining_distance_history))
-
     fig, axes = plt.subplots(3, 1, figsize=(10, 10))
-
     axes[0].plot(time_history, remaining_distance_history, color="royalblue")
     axes[0].set_title("Remaining Distance vs. Time")
     axes[0].set_ylabel("Remaining Distance (m)")
-
     axes[1].plot(time_history, speed_history, color="darkorange")
     axes[1].set_title("Robot Speed vs. Time")
     axes[1].set_ylabel("Speed (m/s)")
-
     axes[2].plot(time_history, distance_history, color="seagreen")
     axes[2].set_title("Distance Traveled vs. Time")
     axes[2].set_ylabel("Distance Traveled (m)")
-
     for ax in axes:
         ax.set_xlabel("Time (s)")
         ax.grid(True, alpha=0.3)
-
     fig.suptitle(f"{start['building']} to {goal['building']}", fontsize=14)
     fig.tight_layout()
-
     graph_path = output_dir / f"delivery_{timestamp}.png"
     fig.savefig(graph_path, dpi=200)
     plt.close(fig)
-
     path_image = output_dir / f"delivery_{timestamp}_path.png"
     save_path_image(path_image)
 
@@ -371,7 +322,6 @@ def save_performance_results():
 
     summary_path = output_dir / "delivery_summary.csv"
     write_header = not summary_path.exists()
-
     efficiency = initial_route_length / distance_traveled * 100 if delivery_completed and distance_traveled > 0 else None
     final_error = np.linalg.norm(robot.pos - destination)
     entrance_error = np.linalg.norm(robot.pos - goal["delivery_xy"])
@@ -379,7 +329,6 @@ def save_performance_results():
 
     with open(summary_path, "a", newline="") as file:
         writer = csv.writer(file)
-
         if write_header:
             writer.writerow([
                 "Timestamp", "Pickup", "Drop-off", "Pedestrians",
@@ -390,7 +339,6 @@ def save_performance_results():
                 "Successful Replans", "Failed Replans",
                 "Final Error (m)", "Entrance Error (m)"
             ])
-
         writer.writerow([
             timestamp, start["building"], goal["building"], len(crowd),
             moving_pedestrians, delivery_completed, delivery_time,
@@ -403,6 +351,7 @@ def save_performance_results():
     results_saved = True
     print("Performance summary saved:", summary_path)
 
+# Plan a new delivery and reset the simulation state
 def start_delivery(pickup, dropoff):
     global paused
     global route, route_length, robot, controller, crowd
@@ -429,23 +378,15 @@ def start_delivery(pickup, dropoff):
     try:
         new_start = cg.find_entrance(entrances, pickup)
         new_goal = cg.find_entrance(entrances, dropoff, near_xy=new_start["delivery_xy"])
-
-        new_route = cg.plan_route(
-            gt, new_start["delivery_xy"], new_goal["delivery_xy"],
-            step_m=PLANNING_STEP, elevation=elev, elev_res=elev_res
-        )
-
+        new_route = cg.plan_route(gt, new_start["delivery_xy"], new_goal["delivery_xy"], step_m=PLANNING_STEP, elevation=elev, elev_res=elev_res)
         if new_route is None or len(new_route) < 2:
             print("No valid delivery route found.")
             return False
-
         if collision_checker.is_collision(*new_route[0]):
             print("Starting position is blocked.")
             return False
-
         speed_range = (PEDESTRIAN_MIN_SPEED, PEDESTRIAN_MAX_SPEED) if moving_pedestrians else (0.0, 0.0)
         new_crowd = Crowd(gt, new_route, NUM_PEDESTRIANS, speed=speed_range, seed=0)
-
     except (RuntimeError, ValueError) as error:
         print("Delivery planning failed:", error)
         return False
@@ -454,19 +395,14 @@ def start_delivery(pickup, dropoff):
     route = route_smoother.smooth(new_route)
     destination = route[-1].copy()
     route_length = np.sum(np.linalg.norm(np.diff(route, axis=0), axis=1))
-
     direction = route[1] - route[0]
     initial_theta = np.arctan2(direction[1], direction[0])
-
     robot = Robot(route[0][0], route[0][1], initial_theta)
     controller = PurePursuit(route, line_clear=route_smoother.body_clear)
-
     local_planner.trajectories = []
     local_planner.best_trajectory = None
-
     x, y = robot.pos
     theta, v, omega = robot.theta, robot.v, robot.omega
-
     crowd = new_crowd
     pedestrian_collision_checker = CollisionChecker(crowd.grid)
     selected_pedestrian = None
@@ -491,48 +427,39 @@ def start_delivery(pickup, dropoff):
     delivery_completed = False
     delivery_time = None
     results_saved = False
-
     time_history = []
     distance_history = []
     speed_history = []
     remaining_distance_history = []
     path_history = []
     initial_route = route.copy()
-
     cached_v_cmd = 0.0
     cached_omega_cmd = 0.0
     local_plan_timer = LOCAL_PLAN_INTERVAL
-
     blocked = False
     pedestrian_blocked = False
     static_blocked = False
-
     autonomous = True
     paused = False
     robot_status = "Autonomous"
 
-
     print("New delivery:", pickup, "->", dropoff)
     print("Route length:", round(route_length, 2), "meters")
-
     return True
 paused = False
 
+# Start a delivery using the selected test scenario
 def start_batch_trial(index):
     global NUM_PEDESTRIANS, moving_pedestrians
-
     NUM_PEDESTRIANS, moving_pedestrians = BATCH_SCENARIOS[index]
-
     print(f"\n========== EXPERIMENT {index + 1}/{len(BATCH_SCENARIOS)} ==========")
     print(f"Pedestrians: {NUM_PEDESTRIANS}")
     print(f"Moving pedestrians: {moving_pedestrians}")
-
     return start_delivery(BATCH_PICKUP, BATCH_DROPOFF)
-
 NO_BACKTRACK_M = 15.0
 BACKTRACK_ANGLE = np.radians(100)
 
-
+# Generate obstacle points along the previously traveled route
 def route_behind(robot):
     """Points covering the sidewalk the robot just drove along (from 1.5 m to
     NO_BACKTRACK_M behind it on the current route), across the path's width,
@@ -548,7 +475,7 @@ def route_behind(robot):
     side = np.c_[-d[:, 1], d[:, 0]]
     return np.vstack([pts + k * side for k in (-1.6, -0.8, 0.0, 0.8, 1.6)])
 
-
+# Check if the new route turns backward beyond the allowed angle
 def turns_back(robot, new_route):
     """True if new_route starts by heading back the way the robot came."""
     s = controller.progress_arc()
@@ -561,13 +488,8 @@ def turns_back(robot, new_route):
     cos = forward @ first / (np.linalg.norm(forward) * np.linalg.norm(first))
     return cos < np.cos(BACKTRACK_ANGLE)
 
-
+# Plan a new route around pedestrians while avoiding backtracking
 def replan_route(robot, obstacles):
-    """New route to the destination around the people seen (obstacles).
-
-    People are a cost, not walls: the route avoids them when there is room
-    and squeezes past when there isn't, so a crowd never closes the sidewalk.
-    Only the stretch just driven is a wall, so the route never turns back."""
     obstacle_radius = ROBOT_RADIUS + PED_RADIUS + PED_BUFFER
 
     try:
@@ -582,301 +504,144 @@ def replan_route(robot, obstacles):
 
         if new_route is None or len(new_route) < 2:
             return None
-
         if np.linalg.norm(new_route[-1] - destination) > PLANNING_STEP:
             return None
-
         if turns_back(robot, new_route):
             print("Replan rejected: it would turn back")
             return None
-
         return new_route
 
     except RuntimeError:
         return None
     
-
+# Draw candidate trajectories and highlight the selected trajectory
 def draw_trajectories(surface, cam_x, cam_y, cam_zoom):
-
     if not autonomous:
         return
 
     panel_width = surface.get_width()
     panel_height = surface.get_height()
-
     for trajectory, safe in local_planner.trajectories:
-
-        points = [
-            world_to_screen(
-                point[0],
-                point[1],
-                cam_x,
-                cam_y,
-                cam_zoom,
-                panel_width,
-                panel_height
-            )
-            for point in trajectory
-        ]
+        points = [world_to_screen( point[0], point[1], cam_x, cam_y,cam_zoom, panel_width, panel_height) for point in trajectory]
 
         if safe:
             color = (150, 150, 150)
         else:
             color = (220, 70, 70)
-
         if len(points) > 1:
-            pygame.draw.lines(
-                surface,
-                color,
-                False,
-                points,
-                1
-            )
+            pygame.draw.lines(surface, color, False, points, 1)
 
     if local_planner.best_trajectory is not None:
-
-        points = [
-            world_to_screen(
-                point[0],
-                point[1],
-                cam_x,
-                cam_y,
-                cam_zoom,
-                panel_width,
-                panel_height
-            )
-            for point in local_planner.best_trajectory
-        ]
-
+        points = [world_to_screen(point[0], point[1], cam_x, cam_y, cam_zoom, panel_width, panel_height)
+            for point in local_planner.best_trajectory]
         if len(points) > 1:
-            pygame.draw.lines(
-                surface,
-                (40, 200, 100),
-                False,
-                points,
-                3
-            )
+            pygame.draw.lines(surface, (40, 200, 100), False, points, 3)
 
-
+# Draw pedestrians on the map3
 def draw_pedestrians(surface, cam_x, cam_y, cam_zoom):
-
     panel_width = surface.get_width()
     panel_height = surface.get_height()
-
     pixels_per_meter = BASE_SCALE * cam_zoom / cell
-
     if surface is main_panel:
         radius = max(2, round(PED_RADIUS * pixels_per_meter))
     else:
         radius = max(3, round(PED_RADIUS * pixels_per_meter))
-    
-
     for ped_x, ped_y in crowd.pos:
-
-        ped_px = world_to_screen(
-            ped_x,
-            ped_y,
-            cam_x,
-            cam_y,
-            cam_zoom,
-            panel_width,
-            panel_height
-        )
-
+        ped_px = world_to_screen(ped_x, ped_y, cam_x, cam_y, cam_zoom, panel_width, panel_height)
         outline_color = (0, 0, 0)
         fill_color = (155, 65, 210)
-
         pygame.draw.circle(surface, fill_color, ped_px, radius)
         pygame.draw.circle(surface, outline_color, ped_px, radius, 1 if radius < 6 else 2)
 
+# Draw the robot, sensing range, and collision footprint
 def draw_robot(surface, cam_x, cam_y, cam_zoom):
-
     panel_width = surface.get_width()
     panel_height = surface.get_height()
-
     pixels_per_meter = BASE_SCALE * cam_zoom / cell
-
-    robot_px = world_to_screen(
-        x, y,
-        cam_x, cam_y,
-        cam_zoom,
-        panel_width,
-        panel_height
-    )
-
-    sensor_radius = max(
-        1, int(8.0 * pixels_per_meter)
-    )
-
-    pygame.draw.circle(
-        surface,
-        (232, 131, 58),
-        robot_px,
-        sensor_radius,
-        1
-    )
-
+    robot_px = world_to_screen(x, y, cam_x, cam_y, cam_zoom, panel_width, panel_height)
+    sensor_radius = max(1, int(8.0 * pixels_per_meter))
+    pygame.draw.circle(surface, (232, 131, 58), robot_px, sensor_radius, 1)
     min_px = 14 if surface is main_panel else 10
     robot_length = max(min_px, round(2 * ROBOT_RADIUS * pixels_per_meter))
     img_w, img_h = robot_img.get_size()
     robot_width = max(1, round(robot_length * img_h / img_w))
-
-    scaled_robot = pygame.transform.smoothscale(
-        robot_img,
-        (robot_length, robot_width)
-    )
-
-    rotated_robot = pygame.transform.rotate(
-        scaled_robot,
-        np.degrees(theta)
-    )
-
-    robot_rect = rotated_robot.get_rect(
-        center=robot_px
-    )
-
+    scaled_robot = pygame.transform.smoothscale(robot_img, (robot_length, robot_width))
+    rotated_robot = pygame.transform.rotate(scaled_robot, np.degrees(theta))
+    robot_rect = rotated_robot.get_rect(center=robot_px)
     if surface is follow_panel:
-
-        collision_radius = max(
-            1, round(ROBOT_RADIUS * pixels_per_meter)
-        )
-
-        pygame.draw.circle(
-            surface,
-            (255, 60, 60),
-            robot_px,
-            collision_radius,
-            2
-        )
-
+        collision_radius = max(1, round(ROBOT_RADIUS * pixels_per_meter))
+        pygame.draw.circle(surface, (255, 60, 60), robot_px, collision_radius, 2)
     surface.blit(rotated_robot, robot_rect)
 
-
+# Draw a button with mouse hover highlighting
 def draw_button(rect, label):
-
     mouse_pos = pygame.mouse.get_pos()
-
     if rect.collidepoint(mouse_pos):
         color = (85, 105, 92)
     else:
         color = (55, 70, 61)
-
-    pygame.draw.rect(
-        screen,
-        color,
-        rect,
-        border_radius=5
-    )
-
-    text = info_value_font.render(
-        label,
-        True,
-        (255, 255, 255)
-    )
-
-    text_rect = text.get_rect(
-        center=rect.center
-    )
-
+    pygame.draw.rect(screen, color, rect, border_radius=5)
+    text = info_value_font.render( label, True, (255, 255, 255))
+    text_rect = text.get_rect(center=rect.center)
     screen.blit(text, text_rect)
 
+# Display delivery settings and control buttons
 def draw_delivery_controls():
     white = (255, 255, 255)
     gray = (170, 185, 175)
     background = (55, 70, 61)
-
     title = info_title_font.render("Delivery Settings", True, white)
     screen.blit(title, (INFO_X, DELIVERY_Y))
-
     pygame.draw.rect(screen, background, pickup_rect, border_radius=5)
     pickup_text = info_label_font.render(selected_pickup, True, white)
     screen.blit(pickup_text, (pickup_rect.x + 10, pickup_rect.y + 7))
-
     label = info_label_font.render("Drop-off Location", True, gray)
     screen.blit(label, (INFO_X, DELIVERY_Y + 60))
-
     pygame.draw.rect(screen, background, dropoff_rect, border_radius=5)
     dropoff_text = info_label_font.render(selected_dropoff, True, white)
     screen.blit(dropoff_text, (dropoff_rect.x + 10, dropoff_rect.y + 7))
-
     for rect in [pickup_rect, dropoff_rect]:
         cx, cy = rect.right - 15, rect.centery
-        pygame.draw.polygon(screen, white, [
-            (cx - 5, cy - 3), (cx + 5, cy - 3), (cx, cy + 3)
-        ])
-
+        pygame.draw.polygon(screen, white, [(cx - 5, cy - 3), (cx + 5, cy - 3), (cx, cy + 3)])
     draw_button(start_button, "Start Delivery")
     draw_button(pause_button, "Resume" if paused else "Pause")
     draw_button(reset_button, "Reset")
 
+# Calculate the dropdown menu dimensions and position
 def dropdown_rect():
     rect = pickup_rect if active_dropdown == "pickup" else dropoff_rect
     rows = min(DROPDOWN_VISIBLE_ROWS, len(building_names))
     height = rows * DROPDOWN_ROW_HEIGHT
-
     return pygame.Rect(rect.x, rect.y - height, rect.width, height)
 
-
+# Display the list of available buildings
 def draw_dropdown_menu():
     if active_dropdown is None:
         return
-
     menu = dropdown_rect()
     pygame.draw.rect(screen, (45, 58, 50), menu)
-
-    visible_buildings = building_names[
-        dropdown_scroll:dropdown_scroll + DROPDOWN_VISIBLE_ROWS
-    ]
-
+    visible_buildings = building_names[dropdown_scroll:dropdown_scroll + DROPDOWN_VISIBLE_ROWS]
     for i, building in enumerate(visible_buildings):
-        row = pygame.Rect(menu.x, menu.y + i * DROPDOWN_ROW_HEIGHT,
-                          menu.width, DROPDOWN_ROW_HEIGHT)
-
+        row = pygame.Rect(menu.x, menu.y + i * DROPDOWN_ROW_HEIGHT, menu.width, DROPDOWN_ROW_HEIGHT)
         if row.collidepoint(pygame.mouse.get_pos()):
             pygame.draw.rect(screen, (85, 105, 92), row)
-
         text = info_label_font.render(building, True, (255, 255, 255))
         screen.blit(text, (row.x + 10, row.y + 6))
-
     pygame.draw.rect(screen, (120, 140, 130), menu, 1)
 
+# Display simulation metrics and pedestrian controls
 def draw_information():
-
     white = (255, 255, 255)
     gray = (170, 185, 175)
     orange = (232, 131, 58)
     divider_color = (70, 85, 77)
-
-    title = info_title_font.render(
-        "Simulation Information",
-        True,
-        white
-    )
-
+    title = info_title_font.render("Simulation Information", True, white)
     screen.blit(title, (INFO_X, INFO_Y))
-
-    status_text = info_label_font.render(
-        robot_status,
-        True,
-        (255, 60, 60) if blocked else (170, 185, 175)
+    status_text = info_label_font.render(robot_status, True, (255, 60, 60) if blocked else (170, 185, 175))
+    screen.blit(status_text,
+        (INFO_X + INFO_WIDTH - status_text.get_width(), INFO_Y)
     )
-
-    screen.blit(
-        status_text,
-        (
-            INFO_X + INFO_WIDTH - status_text.get_width(),
-            INFO_Y
-        )
-    )
-
-
-    pygame.draw.line(
-        screen,
-        divider_color,
-        (INFO_X, INFO_Y + 28),
-        (INFO_X + INFO_WIDTH, INFO_Y + 28),
-        1
-    )
+    pygame.draw.line(screen, divider_color, (INFO_X, INFO_Y + 28), (INFO_X + INFO_WIDTH, INFO_Y + 28), 1)
 
     minutes = int(elapsed_time) // 60
     seconds = int(elapsed_time) % 60
@@ -890,76 +655,25 @@ def draw_information():
 
     column_width = INFO_WIDTH // 2
     row_height = 55
-
     for i, (label, value) in enumerate(metrics):
-
         column = i % 2
         row = i // 2
-
         text_x = INFO_X + column * column_width
         text_y = INFO_Y + 38 + row * row_height
-
-        label_text = info_label_font.render(
-            label,
-            True,
-            gray
-        )
-
-        value_text = info_value_font.render(
-            value,
-            True,
-            orange if label == "Robot Speed" else white
-        )
-
+        label_text = info_label_font.render(label, True, gray)
+        value_text = info_value_font.render(value, True, orange if label == "Robot Speed" else white)
         screen.blit(label_text, (text_x, text_y))
         screen.blit(value_text, (text_x, text_y + 18))
 
-    pygame.draw.line(
-        screen,
-        divider_color,
-        (INFO_X, INFO_Y + 150),
-        (INFO_X + INFO_WIDTH, INFO_Y + 150),
-        1
-    )
-
-    controls_title = info_title_font.render(
-        "Simulation Controls",
-        True,
-        white
-    )
-
-    screen.blit(
-        controls_title,
-        (INFO_X, INFO_Y + 160)
-    )
-
-    pedestrian_label = info_label_font.render(
-        "Number of Pedestrians",
-        True,
-        gray
-    )
-
-    screen.blit(
-        pedestrian_label,
-        (INFO_X, INFO_Y + 202)
-    )
-
+    pygame.draw.line(screen, divider_color, (INFO_X, INFO_Y + 150), (INFO_X + INFO_WIDTH, INFO_Y + 150), 1)
+    controls_title = info_title_font.render("Simulation Controls", True,white) 
+    screen.blit( controls_title, (INFO_X, INFO_Y + 160))
+    pedestrian_label = info_label_font.render("Number of Pedestrians", True, gray)
+    screen.blit(pedestrian_label, (INFO_X, INFO_Y + 202))
     draw_button(minus_button, "-")
     draw_button(plus_button, "+")
-
-    count_text = info_value_font.render(
-        str(NUM_PEDESTRIANS),
-        True,
-        white
-    )
-
-    count_rect = count_text.get_rect(
-        center=(
-            (minus_button.right + plus_button.left) // 2,
-            minus_button.centery
-        )
-    )
-
+    count_text = info_value_font.render(str(NUM_PEDESTRIANS), True, white)
+    count_rect = count_text.get_rect(center=((minus_button.right + plus_button.left) // 2, minus_button.centery))
     screen.blit(count_text, count_rect)
 
 
@@ -977,66 +691,26 @@ dropdown_scroll = 0
 DROPDOWN_ROW_HEIGHT = 28
 DROPDOWN_VISIBLE_ROWS = 8
 
-start = cg.find_entrance(
-    entrances,
-    PICKUP
-)
-
-goal = cg.find_entrance(
-    entrances,
-    DROPOFF,
-    near_xy=start["delivery_xy"]
-)
-
-route = cg.plan_route(
-    gt,
-    start["delivery_xy"],
-    goal["delivery_xy"],
-    step_m=0.2,
-    elevation=elev,
-    elev_res=elev_res
-)
+start = cg.find_entrance(entrances, PICKUP)
+goal = cg.find_entrance(entrances, DROPOFF, near_xy=start["delivery_xy"])
+route = cg.plan_route(gt, start["delivery_xy"], goal["delivery_xy"], step_m=0.2, elevation=elev, elev_res=elev_res)
 route = route_smoother.smooth(route)
-
-route_length = np.sum(
-    np.linalg.norm(
-        np.diff(route, axis=0),
-        axis=1
-    )
-)
+route_length = np.sum(np.linalg.norm(np.diff(route, axis=0), axis=1))
 
 print("Pickup:", start["building"])
 print("Drop-off:", goal["building"])
 print("Route points:", len(route))
 print("Route length:", round(route_length, 2), "meters")
-
-print(
-    "Distance from requested destination:",
-    np.linalg.norm(
-        route[-1] - np.array(goal["delivery_xy"])
-    )
-)
-
+print("Distance from requested destination:", np.linalg.norm(route[-1] - np.array(goal["delivery_xy"])))
 
 if len(route) > 1:
     direction = route[1] - route[0]
-
-    initial_theta = np.arctan2(
-        direction[1],
-        direction[0]
-    )
+    initial_theta = np.arctan2(direction[1], direction[0])
 else:
     initial_theta = 0.0
 
-robot = Robot(
-    route[0][0],
-    route[0][1],
-    initial_theta
-)
-print(
-    "Starting position collision:",
-    collision_checker.is_collision(robot.x, robot.y)
-)
+robot = Robot(route[0][0], route[0][1], initial_theta)
+print("Starting position collision:", collision_checker.is_collision(robot.x, robot.y))
 
 controller = PurePursuit(route, line_clear=route_smoother.body_clear)
 local_planner = LocalPlanner(collision_checker)
@@ -1054,18 +728,13 @@ REPLAN_INTERVAL = 2.0
 
 stuck_time = 0.0
 last_replan_time = -REPLAN_INTERVAL
-
 replan_count = 0
 replan_failures = 0
-
 destination = route[-1].copy()
-
 x, y = robot.pos
 theta = robot.theta
-
 v = robot.v
 omega = robot.omega
-
 
 NUM_PEDESTRIANS = max(0, ARGS.pedestrians)
 MIN_PEDESTRIANS = 0
@@ -1106,13 +775,8 @@ initial_route = route.copy()
 print("Starting building:", start["building"])
 print("Robot position:", x, y)
 
-main_panel = pygame.Surface(
-    (MAIN_WIDTH, MAIN_HEIGHT)
-).convert()
-
-follow_panel = pygame.Surface(
-    (FOLLOW_SIZE, FOLLOW_SIZE)
-).convert()
+main_panel = pygame.Surface((MAIN_WIDTH, MAIN_HEIGHT)).convert()
+follow_panel = pygame.Surface((FOLLOW_SIZE, FOLLOW_SIZE)).convert()
 
 main_rect = pygame.Rect(
     MAIN_X,
@@ -1163,270 +827,227 @@ reset_button = pygame.Rect(INFO_X + 2 * (BUTTON_WIDTH + 10), DELIVERY_Y + 125, B
 
 running = True
 
+# Start the first batch experiment if batch mode is enabled
 if BATCH_MODE:
     running = start_batch_trial(batch_index)
 
+# Main simulation loop
 while running:
     if BATCH_MODE:
         dt = BATCH_DT
     else:
         dt = clock.tick(60) / 1000.0
     
-
+    # Handle user input and window events
     for event in pygame.event.get():
-
         if event.type == pygame.QUIT:
             running = False
-
+        # Dropdown scrolling and map zooming
         elif event.type == pygame.MOUSEWHEEL:
             if active_dropdown is not None:
                 max_scroll = max(0, len(building_names) - DROPDOWN_VISIBLE_ROWS)
                 dropdown_scroll = int(np.clip(dropdown_scroll - event.y, 0, max_scroll))
-
             elif main_rect.collidepoint(pygame.mouse.get_pos()):
                 zoom *= 1.2 ** event.y
                 zoom = np.clip(zoom, MIN_ZOOM, MAX_ZOOM)
-
+        # Mouse clicks
         elif event.type == pygame.MOUSEBUTTONDOWN:
-
             if event.button == 1:
                 if active_dropdown is not None:
                     menu = dropdown_rect()
-
                     if menu.collidepoint(event.pos):
                         index = dropdown_scroll + (event.pos[1] - menu.y) // DROPDOWN_ROW_HEIGHT
-
                         if index < len(building_names):
                             if active_dropdown == "pickup":
                                 selected_pickup = building_names[index]
                             else:
                                 selected_dropoff = building_names[index]
-
                         active_dropdown = None
                         continue
-
                 if pickup_rect.collidepoint(event.pos):
                     active_dropdown = None if active_dropdown == "pickup" else "pickup"
                     dropdown_scroll = 0
                     continue
-
                 if dropoff_rect.collidepoint(event.pos):
                     active_dropdown = None if active_dropdown == "dropoff" else "dropoff"
                     dropdown_scroll = 0
                     continue
-
                 if active_dropdown is not None:
                     active_dropdown = None
                     continue
-
                 if start_button.collidepoint(event.pos):
                     start_delivery(selected_pickup, selected_dropoff)
                     continue
-
                 if pause_button.collidepoint(event.pos):
                     paused = not paused
                     continue
-                    
                 if reset_button.collidepoint(event.pos):
                     selected_pickup = start["building"]
                     selected_dropoff = goal["building"]
                     start_delivery(selected_pickup, selected_dropoff)
                     continue
-
+            # Convert mouse position to world coordinates
             click_pos = mouse_to_world(event.pos)
-
+            # Handle interaction with pedestrians and the map
             if click_pos is not None:
                 if main_rect.collidepoint(event.pos):
                     selection_radius = max(PED_RADIUS, 6 * cell / (BASE_SCALE * zoom))
                 else:
                     selection_radius = max(PED_RADIUS, 8 * cell / (BASE_SCALE * follow_zoom))
-
                 ped_index = find_pedestrian(click_pos, selection_radius)
-
                 if event.button == 1:
+                    # Add a pedestrian using Shift + left click
                     if pygame.key.get_mods() & pygame.KMOD_SHIFT:
                         if len(crowd) < MAX_PEDESTRIANS and valid_pedestrian_position(click_pos):
                             speed = crowd.rng.uniform(PEDESTRIAN_MIN_SPEED, PEDESTRIAN_MAX_SPEED) if moving_pedestrians else 0.0
                             crowd.add_pedestrian(click_pos, speed=speed)
-
+                    # Select an existing pedestrian
                     elif ped_index is not None:
                         selected_pedestrian = ped_index
-
+                    # Drag the main map
                     elif main_rect.collidepoint(event.pos):
                         dragging = True
                         follow_robot = False
-
+                # Remove a pedestrian using right click
                 elif event.button == 3:
                     if ped_index is not None:
                         crowd.remove_pedestrian(ped_index)
                         selected_pedestrian = None
-
+            # Adjust pedestrian count using the plus and minus buttons
             elif event.button == 1:
                 if minus_button.collidepoint(event.pos):
                     selected_pedestrian = None
-
                     for _ in range(min(PEDESTRIAN_STEP, len(crowd))):
                         crowd.remove_pedestrian(len(crowd) - 1)
-
                 elif plus_button.collidepoint(event.pos):
                     added = 0
-
                     for _ in range(100):
                         if added >= PEDESTRIAN_STEP or len(crowd) >= MAX_PEDESTRIANS:
                             break
-
                         position = crowd.candidates[crowd.rng.integers(len(crowd.candidates))]
-
                         if valid_pedestrian_position(position):
                             speed = crowd.rng.uniform(PEDESTRIAN_MIN_SPEED, PEDESTRIAN_MAX_SPEED) if moving_pedestrians else 0.0
                             crowd.add_pedestrian(position, speed=speed)
                             added += 1
-
             NUM_PEDESTRIANS = len(crowd)
-                    
+        # Release the selected pedestrian or map            
         elif event.type == pygame.MOUSEBUTTONUP:
             if event.button == 1:
                 dragging = False
                 selected_pedestrian = None
-
+        # Handle pedestrian dragging and map panning
         elif event.type == pygame.MOUSEMOTION:
-
             if selected_pedestrian is not None:
                 new_position = mouse_to_world(event.pos)
-
                 if new_position is not None and valid_pedestrian_position(new_position):
                     crowd.move_pedestrian(selected_pedestrian, new_position)
-
             elif dragging:
                 dx, dy = event.rel
                 pixels_per_meter = BASE_SCALE * zoom / cell
-
                 camera_x -= dx / pixels_per_meter
                 camera_y += dy / pixels_per_meter
-
+        # Handle keyboard controls
         elif event.type == pygame.KEYDOWN:
+            # Pause or resume the simulation
             if event.key == pygame.K_TAB:
                 paused = not paused
-
+            # Close the dropdown or exit the simulation
             if event.key == pygame.K_ESCAPE:
                 if active_dropdown is not None:
                     active_dropdown = None
                 else:
                     running = False
-
+            # Switch between autonomous and manual control
             if event.key == pygame.K_SPACE:
                 autonomous = not autonomous
                 local_plan_timer = LOCAL_PLAN_INTERVAL
                 cached_v_cmd = 0.0
                 cached_omega_cmd = 0.0
-
+            # Toggle pedestrian movement
             if event.key == pygame.K_p:
                 moving_pedestrians = not moving_pedestrians
-
                 if moving_pedestrians:
                     crowd.speed = crowd.rng.uniform(PEDESTRIAN_MIN_SPEED, PEDESTRIAN_MAX_SPEED, len(crowd))
                 else:
                     crowd.speed[:] = 0.0
                     crowd.vel[:] = 0.0
-
+            # Toggle camera following
             if event.key == pygame.K_f:
                 follow_robot = not follow_robot
-
+            # Reset camera position and zoom
             if event.key == pygame.K_r:
                 zoom = 1.0
                 camera_x = MAP_WIDTH_M / 2
                 camera_y = MAP_HEIGHT_M / 2
                 follow_robot = False
-
+            # End the current trial and save performance results
             if event.key == pygame.K_e:
                 if not results_saved and len(time_history) > 0:
                     paused = True
                     delivery_time = elapsed_time
-
                     print_performance_summary()
                     save_performance_results()
 
+    # Update the simulation while the trial is active
     if not paused and not results_saved:
         motion_dt = min(dt, 0.05)
         elapsed_time += dt
-
+        # Autonomous robot control
         if autonomous:
             local_plan_timer += motion_dt
-
             v_ref, omega_ref = controller.control(robot)
-
+            # Arrival or zero-speed commands when not backing up
             if controller.arrived or (v_ref == 0.0 and not local_planner.backing):
                 local_planner.trajectories = []
                 local_planner.best_trajectory = None
-
                 cached_v_cmd = v_ref
                 cached_omega_cmd = omega_ref
                 local_plan_timer = LOCAL_PLAN_INTERVAL
-
+            # Update local planning at fixed intervals
             elif local_plan_timer >= LOCAL_PLAN_INTERVAL:
                 local_plan_timer = 0.0
-
                 distances = np.linalg.norm(crowd.pos - robot.pos, axis=1)
                 detected = distances <= 8.0
-
                 nearest = controller.progress
-                target_distance = min(controller.arc[nearest] + max(3.0, v_ref * PREDICTION_TIME),
-                                      controller.arc[-1])
-
-                local_target = np.array([
-                    np.interp(target_distance, controller.arc, route[:, 0]),
-                    np.interp(target_distance, controller.arc, route[:, 1])
-                ])
-
-                cached_v_cmd, cached_omega_cmd = local_planner.control(
-                    robot, local_target, v_ref, omega_ref,
-                    crowd.pos[detected], crowd.vel[detected],
-                    follower=controller
-                )
-
+                target_distance = min(controller.arc[nearest] + max(3.0, v_ref * PREDICTION_TIME), controller.arc[-1])
+                local_target = np.array([ np.interp(target_distance, controller.arc, route[:, 0]), np.interp(target_distance, controller.arc, route[:, 1])])
+                cached_v_cmd, cached_omega_cmd = local_planner.control(robot, local_target, v_ref, omega_ref, crowd.pos[detected], crowd.vel[detected], follower=controller)
             v_cmd = cached_v_cmd
             omega_cmd = cached_omega_cmd
 
+        # Manual robot control using arrow keys
         else:
-
             keys = pygame.key.get_pressed()
-
             v_cmd = 0.0
             omega_cmd = 0.0
-
             if keys[pygame.K_UP]:
                 v_cmd = V_MAX
-
             if keys[pygame.K_DOWN]:
                 v_cmd = -V_MAX
-
             if keys[pygame.K_LEFT]:
                 omega_cmd = OMEGA_MAX
-
             if keys[pygame.K_RIGHT]:
                 omega_cmd = -OMEGA_MAX
 
-        
         previous_pos = robot.pos
         previous_theta = robot.theta
-
-        
         previous_ped_positions = crowd.pos.copy()
         previous_ped_along = crowd.along.copy()
         previous_ped_paths = crowd.paths.copy()
 
+        # Temporarily stop the selected pedestrian while dragging
         if selected_pedestrian is not None:
             saved_speed = crowd.speed[selected_pedestrian]
             crowd.speed[selected_pedestrian] = 0.0
             crowd.vel[selected_pedestrian] = 0.0
-
+        # Update pedestrian movement
         if motion_dt > 0:
             crowd.step(motion_dt, robot_pos=robot.pos, robot_radius=ROBOT_RADIUS,
                        robot_vel=robot.v * robot.heading)
-
         if selected_pedestrian is not None:
             crowd.speed[selected_pedestrian] = saved_speed
 
+        # Prevent pedestrians from moving into the robot footprint
         distances = np.linalg.norm(crowd.pos - robot.pos, axis=1)
         ped_blocked = distances <= ROBOT_RADIUS + PED_RADIUS
         crowd.pos[ped_blocked] = previous_ped_positions[ped_blocked]
@@ -1435,79 +1056,64 @@ while running:
         for i in np.flatnonzero(ped_blocked):
             crowd.paths[i] = previous_ped_paths[i]
 
+        # Update robot motion
         robot.step(v_cmd, omega_cmd, motion_dt)
-
         new_overlap = collision_checker.overlap(robot.x, robot.y)
-        static_blocked = (
-            new_overlap > 0
-            and new_overlap >= collision_checker.overlap(*previous_pos)
-        )
-
+        static_blocked = (new_overlap > 0 and new_overlap >= collision_checker.overlap(*previous_pos))
         pedestrian_blocked = False
         if len(crowd.pos) > 0:
             touch = ROBOT_RADIUS + PED_RADIUS
             d_new = np.linalg.norm(crowd.pos - robot.pos, axis=1)
             d_old = np.linalg.norm(crowd.pos - previous_pos, axis=1)
             pedestrian_blocked = bool(np.any((d_new <= touch) & (d_new < d_old)))
-
         blocked = static_blocked or pedestrian_blocked
-
         if blocked:
-
             robot.x = previous_pos[0]
             robot.y = previous_pos[1]
-
             robot.v = 0.0
-
         x, y = robot.pos
         theta = robot.theta
         v = robot.v
         omega = robot.omega
-
-
         distance_traveled += np.linalg.norm(robot.pos - previous_pos)
 
+        # Track performance throughout the delivery
         if not delivery_completed:
-
+            # Count new collision attempts
             if blocked and not previous_blocked:
                 collision_attempts += 1
-
             previous_blocked = blocked
-
+            # Calculate minimum pedestrian clearance and count near misses
             if len(crowd) > 0:
                 distances = np.linalg.norm(crowd.pos - robot.pos, axis=1)
                 clearance = np.min(distances) - ROBOT_RADIUS - PED_RADIUS
-
                 min_pedestrian_clearance = min(min_pedestrian_clearance, clearance)
-
                 near_miss = 0.0 < clearance <= 0.2
-
                 if near_miss and not previous_near_miss:
                     near_misses += 1
-
                 previous_near_miss = near_miss
             else:
                 previous_near_miss = False
-
+            # Track time spent stopped
             if abs(robot.v) < 0.05:
                 stopped_time += motion_dt
 
             nearest = controller.progress
             remaining_distance = controller.arc[-1] - controller.arc[nearest]
             remaining_distance += np.linalg.norm(route[nearest] - robot.pos)
-
             time_history.append(elapsed_time)
             distance_history.append(distance_traveled)
             speed_history.append(abs(robot.v))
             remaining_distance_history.append(remaining_distance)
             path_history.append(robot.pos.copy())
 
+            # Save performance results when the robot reaches the destination
             if autonomous and controller.arrived:
                 delivery_completed = True
                 delivery_time = elapsed_time
                 print_performance_summary()
                 save_performance_results()
-
+        # Track how long the robot has been stuck
         if autonomous and not controller.arrived:
             if abs(robot.v) < 0.05:
                 stuck_time += motion_dt
@@ -1515,39 +1121,32 @@ while running:
                 stuck_time = 0.0
         else:
             stuck_time = 0.0
-
+        # Trigger global replanning if the robot remains stuck
         if stuck_time >= STUCK_TIMEOUT and elapsed_time - last_replan_time >= REPLAN_INTERVAL:
             last_replan_time = elapsed_time
-
+            # Detect nearby pedestrians for replanning
             distances = np.linalg.norm(crowd.pos - robot.pos, axis=1)
             detected = distances <= 8.0
             obstacles = crowd.pos[detected]
-
             print("Robot stuck. Replanning route...")
-
             new_route = replan_route(robot, obstacles)
-
+            # Update the route and reset the controller if replanning succeeds
             if new_route is not None:
                 route = route_smoother.smooth(new_route)
                 controller = PurePursuit(route, line_clear=route_smoother.body_clear)
-
                 local_plan_timer = LOCAL_PLAN_INTERVAL
                 cached_v_cmd = 0.0
                 cached_omega_cmd = 0.0
-
                 local_planner.trajectories = []
                 local_planner.best_trajectory = None
-
                 replan_count += 1
                 print("Replanning successful:", replan_count)
-
             else:
                 replan_failures += 1
                 print("Replanning failed:", replan_failures)
-
             stuck_time = 0.0
 
-
+        # Update robot status based on its current movement and control state
         if pedestrian_blocked:
             robot_status = "Pedestrian blocking"
         elif static_blocked:
@@ -1572,13 +1171,12 @@ while running:
         else:
             robot_status = "Paused"
 
+    # Manage batch experiment completion
     if BATCH_MODE:
-
         if not results_saved and elapsed_time >= BATCH_TIMEOUT:
             delivery_time = elapsed_time
             print_performance_summary()
             save_performance_results()
-
         if results_saved:
             batch_index += 1
 
@@ -1587,9 +1185,9 @@ while running:
                 running = False
             else:
                 running = start_batch_trial(batch_index)
-
         continue
-    
+
+    # Center the main camera on the robot if follow mode is enabled
     if follow_robot:
         camera_x = x
         camera_y = y
@@ -1597,107 +1195,28 @@ while running:
     main_panel.fill((38, 52, 44))
     follow_panel.fill((38, 52, 44))
 
-    draw_map(
-        main_panel,
-        camera_x,
-        camera_y,
-        zoom
-    )
-
-    draw_route(
-        main_panel,
-        camera_x,
-        camera_y,
-        zoom
-    )
-
-    draw_pedestrians(
-        main_panel,
-        camera_x,
-        camera_y,
-        zoom
-    )
-    
-    draw_robot(
-        main_panel,
-        camera_x,
-        camera_y,
-        zoom
-    )
-
-    draw_map(
-        follow_panel,
-        x,
-        y,
-        follow_zoom
-    )
-
-    draw_route(
-        follow_panel,
-        x,
-        y,
-        follow_zoom
-    )
-
-    draw_trajectories(
-        follow_panel,
-        x,
-        y,
-        follow_zoom
-    )
-
-    draw_pedestrians(
-        follow_panel,
-        x,
-        y,
-        follow_zoom
-    )
-    
-    draw_robot(
-        follow_panel,
-        x,
-        y,
-        follow_zoom
-    )
+    # Draw the main campus map
+    draw_map(main_panel, camera_x, camera_y, zoom)
+    draw_route(main_panel, camera_x, camera_y, zoom)
+    draw_pedestrians(main_panel, camera_x, camera_y, zoom)
+    draw_robot(main_panel, camera_x, camera_y, zoom)
+    # Draw the robot-following view
+    draw_map(follow_panel, x, y, follow_zoom)
+    draw_route(follow_panel, x, y, follow_zoom)
+    draw_trajectories(follow_panel, x, y, follow_zoom)
+    draw_pedestrians(follow_panel, x, y, follow_zoom)
+    draw_robot(follow_panel, x, y, follow_zoom)   
 
     screen.fill((23, 31, 27))
-
-    screen.blit(
-        main_panel,
-        (MAIN_X, MAIN_Y)
-    )
-
-    screen.blit(
-        follow_panel,
-        (FOLLOW_X, FOLLOW_Y)
-    )
-
-    main_title = font.render(
-        "Campus Map",
-        True,
-        (255, 255, 255)
-    )
-
-    follow_title = font.render(
-        "Robot Following View",
-        True,
-        (255, 255, 255)
-    )
-
-    screen.blit(
-        main_title,
-        (MAIN_X, MARGIN)
-    )
-
-    screen.blit(
-        follow_title,
-        (FOLLOW_X, MARGIN)
-    )
-   
+    screen.blit(main_panel, (MAIN_X, MAIN_Y))
+    screen.blit(follow_panel, (FOLLOW_X, FOLLOW_Y))
+    main_title = font.render("Campus Map", True, (255, 255, 255))
+    follow_title = font.render("Robot Following View", True, (255, 255, 255))
+    screen.blit(main_title, (MAIN_X, MARGIN))
+    screen.blit(follow_title, (FOLLOW_X, MARGIN))
     draw_information()
     draw_delivery_controls()
     draw_dropdown_menu()
     pygame.display.flip()
-
-    
+# Close Pygame when the simulation ends    
 pygame.quit()

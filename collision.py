@@ -11,11 +11,12 @@ class CollisionChecker:
         self.resolution = grid.resolution
         self.height, self.width = self.free.shape
 
+    #check if robot collision with blocked cells
     def is_collision(self, x, y, radius=ROBOT_RADIUS):
         return self.overlap(x, y, radius) > 0
 
+    #Count blocked grid cells in the box containing robot
     def overlap(self, x, y, radius=ROBOT_RADIUS):
-        #Count blocked grid cells overlapping the robot footprint
         res = self.resolution
         col_min = int(np.floor((x - radius) / res))
         col_max = int(np.floor((x + radius) / res))
@@ -31,6 +32,7 @@ class CollisionChecker:
         footprint = (dx[None, :] ** 2 + dy[:, None] ** 2) <= radius ** 2
         return int(np.count_nonzero(footprint & ~region))
 
+    # Calculate distances to pedestrians and check if circular radius overlap
     def is_pedestrian_collision(self, x, y, pedestrians):
         if len(pedestrians) == 0:
             return False
