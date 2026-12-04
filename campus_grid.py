@@ -10,15 +10,21 @@ import cv2
 import numpy as np
 from PIL import Image
 
-# Load the Assignment 2 mapping library
+# Load the Assignment 2 mapping library if it is next to this folder; otherwise
+# use the stand-in grid in simple_grid.py (everything runs except the mapping demo)
 HERE = Path(__file__).resolve().parent
 A2_MAPPER = HERE.parent / 'assignment2-handout' / 'mapper_py'
 sys.path.insert(0, str(A2_MAPPER))
 
-from data_structures.grid import Grid2D, Point
-from data_structures.observer import Observer
-from data_structures.sensor import Sensor
-from mapper import Mapper
+try:
+    from data_structures.grid import Grid2D, Point
+    from data_structures.observer import Observer
+    from data_structures.sensor import Sensor
+    from mapper import Mapper
+    HAVE_A2 = True
+except ImportError:
+    from simple_grid import SimpleGrid as Grid2D, Point
+    HAVE_A2 = False
 from robot_model import ROBOT_RADIUS
 
 DEFAULT_MAP = HERE / 'maps' / 'cmu_campus.png'
@@ -397,12 +403,17 @@ def _demo_rest(gt, png_path, entrances, elev, elev_res, start, goal, route, seg,
     # Sample robot positions at one-meter intervals along the route
     stops = np.interp(np.arange(0, seg[-1], 1.0), seg, np.arange(len(route)))
     poses = [route[int(round(i))] for i in stops]
-    # Build the occupancy map using the Assignment 2 mapper
-    mapper, robot_grid = make_mapper(gt, max_range=8.0, num_rays=180)
-    t0 = time.perf_counter()
-    for p in poses:
-        mapper.add_obs(Point(float(p[0]), float(p[1])))
-    print(f'Mapped from {len(poses)} positions in {time.perf_counter() - t0:.1f} s')
+    # Build the occupancy map using the Assignment 2 mapper (without it, show
+    # the true map in that panel instead)
+    if HAVE_A2:
+        mapper, robot_grid = make_mapper(gt, max_range=8.0, num_rays=180)
+        t0 = time.perf_counter()
+        for p in poses:
+            mapper.add_obs(Point(float(p[0]), float(p[1])))
+        print(f'Mapped from {len(poses)} positions in {time.perf_counter() - t0:.1f} s')
+    else:
+        robot_grid = gt
+        print('Assignment 2 not found: skipping the mapping demo (showing the true map)')
     # Assign colors to buildings, sidewalks, and blocked areas
     buildings = load_buildings(png_path)
     rgb = np.empty(free.shape + (3,), dtype=np.uint8)
@@ -493,8 +504,12 @@ def _demo_rest(gt, png_path, entrances, elev, elev_res, start, goal, route, seg,
                 bbox=dict(boxstyle='round,pad=0.4', fc='#A04D10', ec='none', alpha=0.9))
     ax.set_xlim(lo[0], hi[0])
     ax.set_ylim(lo[1], hi[1])
-    ax.set_title('Map built by the Assignment 2 Mapper while driving\n'
-                 '(white = free, black = occupied, slate = unseen)', fontsize=14)
+    if HAVE_A2:
+        ax.set_title('Map built by the Assignment 2 Mapper while driving\n'
+                     '(white = free, black = occupied, slate = unseen)', fontsize=14)
+    else:
+        ax.set_title('True map (Assignment 2 not found, so no mapping demo)\n'
+                     '(white = free, black = occupied)', fontsize=14)
     ax.legend(loc='lower right', fontsize=11)
     for ax in axs:
         ax.set_xlabel('x (m, east)')

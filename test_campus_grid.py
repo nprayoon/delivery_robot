@@ -10,8 +10,7 @@ import cv2
 import numpy as np
 
 import campus_grid
-from data_structures.grid import Point
-from utils import png_to_grid2d
+from campus_grid import Point
 
 
 def main():
@@ -19,14 +18,18 @@ def main():
     grid, meta = campus_grid.load_campus_grid()
     t_fast = time.perf_counter() - t
 
-    t = time.perf_counter()
-    ref = campus_grid.empty_like(grid)
-    ref = png_to_grid2d(ref, str(campus_grid.DEFAULT_MAP))
-    t_ref = time.perf_counter() - t
+    if campus_grid.HAVE_A2:
+        from utils import png_to_grid2d
+        t = time.perf_counter()
+        ref = campus_grid.empty_like(grid)
+        ref = png_to_grid2d(ref, str(campus_grid.DEFAULT_MAP))
+        t_ref = time.perf_counter() - t
 
-    assert np.allclose(grid.data, ref.data), 'grid differs from png_to_grid2d'
-    print(f'Same grid as png_to_grid2d ({grid.width} x {grid.height}); '
-          f'load {t_fast:.2f} s vs {t_ref:.2f} s')
+        assert np.allclose(grid.data, ref.data), 'grid differs from png_to_grid2d'
+        print(f'Same grid as png_to_grid2d ({grid.width} x {grid.height}); '
+              f'load {t_fast:.2f} s vs {t_ref:.2f} s')
+    else:
+        print('Assignment 2 not found: skipping the png_to_grid2d and mapper checks')
 
     free = campus_grid.free_mask(grid)
     r, c = np.argwhere(free)[0]
@@ -34,12 +37,13 @@ def main():
     assert campus_grid.is_free(grid, x, y)
     assert not campus_grid.is_free(grid, -1.0, -1.0), 'outside the map must not be free'
 
-    mapper, robot_grid = campus_grid.make_mapper(grid, max_range=8.0, num_rays=36)
-    ends = mapper.add_obs(Point(x, y))
-    assert len(ends) > 0
-    assert all(abs(e - Point(x, y)) <= 8.0 + 1e-6 for e in ends)
-    assert any(abs(v) > 0 for v in robot_grid.data), 'mapper did not update the grid'
-    print(f'Ray casting from ({x:.1f} m, {y:.1f} m): {len(ends)} rays, robot map updated')
+    if campus_grid.HAVE_A2:
+        mapper, robot_grid = campus_grid.make_mapper(grid, max_range=8.0, num_rays=36)
+        ends = mapper.add_obs(Point(x, y))
+        assert len(ends) > 0
+        assert all(abs(e - Point(x, y)) <= 8.0 + 1e-6 for e in ends)
+        assert any(abs(v) > 0 for v in robot_grid.data), 'mapper did not update the grid'
+        print(f'Ray casting from ({x:.1f} m, {y:.1f} m): {len(ends)} rays, robot map updated')
 
     buildings = campus_grid.load_buildings()
     if buildings is not None:
