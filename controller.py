@@ -1,8 +1,7 @@
 import numpy as np
-
 from robot_model import V_MAX, D_MAX, OMEGA_MAX
 
-
+# Lookahead and route tracking parameters
 LOOKAHEAD = 0.8
 LOOKAHEAD_GAIN = 0.6
 MIN_LOOKAHEAD = 0.4
@@ -12,6 +11,7 @@ LOOKAHEAD_BACKOFF = 0.2
 GOAL_TOLERANCE = 0.15
 HEADING_GAIN = 2.0
 
+# Speed and turning parameters
 A_LAT_MAX = 0.8
 CURVE_SPAN_M = 2.0
 CORNER_LOOK_M = 10.0
@@ -23,132 +23,100 @@ MIN_TURN_FACTOR = 0.3
 class PurePursuit:
 
     def __init__(self, route, line_clear=None):
-        """route: (N, 2) points to follow. line_clear(a, b), if given, says
-        whether the robot can drive straight from a to b; the controller then
-        never steers at a point it can't reach in a straight line (so it
-        doesn't cut corners into walls)."""
 
         self.route = np.asarray(route, dtype=float)
         self.line_clear = line_clear
         self.goal = self.route[-1]
-
-        self.arc = np.r_[
-            0.0,
-            np.cumsum(
-                np.linalg.norm(
-                    np.diff(self.route, axis=0),
-                    axis=1
-                )
-            )
+        self.arc = np.r_[0.0,
+            np.cumsum(np.linalg.norm(np.diff(self.route, axis=0), axis=1))
         ]
-
         self.target = self.route[0]
         self.arrived = False
-
         self.progress = 0
         self._predicting = False
-
         self.curve_speed = self._curve_speed_limits()
 
+    # Interpolate route coordinates at a given distance along the route
     def _point_at(self, s):
         s = np.clip(s, 0.0, self.arc[-1])
         return np.c_[np.interp(s, self.arc, self.route[:, 0]),
                      np.interp(s, self.arc, self.route[:, 1])]
-
+    
+    # Calculate the maximum speed at each route point based on curvature
     def _curve_speed_limits(self):
-        """v <= sqrt(A_LAT_MAX / curvature) at every route point.
-
-        Curvature is the change of direction across CURVE_SPAN_M of route,
-        divided by that length, so a gentle bend gives a limit far above top
-        speed and only sharp corners slow the robot down."""
+        # Find points before and after each route point
         half = CURVE_SPAN_M / 2
         s = self.arc
         before = self._point_at(s - half)
         here = self._point_at(s)
         after = self._point_at(s + half)
+        # Calculate incoming and outgoing headings
         d_in = here - before
         d_out = after - here
         h_in = np.arctan2(d_in[:, 1], d_in[:, 0])
         h_out = np.arctan2(d_out[:, 1], d_out[:, 0])
+        # Estimate curvature from the change in heading
         turn = np.abs((h_out - h_in + np.pi) % (2 * np.pi) - np.pi)
         span = (np.linalg.norm(d_in, axis=1) + np.linalg.norm(d_out, axis=1))
         curvature = turn / np.maximum(span, 1e-6)
+        # Limit speed based on maximum lateral acceleration
         return np.sqrt(A_LAT_MAX / np.maximum(curvature, 1e-6))
 
+    # Calculate the maximum speed based on upcoming corners and stopping distance
     def speed_limit(self, s_robot, goal_distance):
-        """Fastest speed allowed now: top speed, slow enough to take every corner
-        ahead at its own limit (braking at D_MAX), and able to stop at the goal.
-
-        Corners are looked for at least as far ahead as it takes to brake from
-        top speed (V_MAX^2 / 2 D_MAX), and never less than CORNER_LOOK_M."""
+        # Determine how far ahead to check for corners
         look = max(CORNER_LOOK_M, V_MAX ** 2 / (2 * D_MAX))
         ahead = (self.arc >= s_robot) & (self.arc <= s_robot + look)
         d = self.arc[ahead] - s_robot
+        # Calculate speed limits for upcoming corners
         corner = np.sqrt(self.curve_speed[ahead] ** 2 + 2 * D_MAX * d)
         v = min(V_MAX, corner.min() if len(corner) else V_MAX)
         stop = np.sqrt(2 * D_MAX * max(goal_distance - GOAL_TOLERANCE, 0.0))
         return min(v, stop)
 
+    # Return route coordinates at specified distances along the route
     def points_at(self, s):
-        """Route points at distances s (array, meters) along the route."""
         return self._point_at(np.asarray(s, dtype=float))
-
+    
+    # Return the robot's current progress along the route in meters
     def progress_arc(self):
-        """Meters along the route the robot has got."""
         return float(self.arc[self.progress])
-
+    
+    # Find the closest route point within the route progress window
     def _nearest(self, pos):
-        """Closest route point to pos, searching only a window from a little
-        behind the robot's progress to PROGRESS_WINDOW_M ahead of it."""
         s = self.arc[self.progress]
         window = np.flatnonzero((self.arc >= s - PROGRESS_BACK_M)
                                 & (self.arc <= s + PROGRESS_WINDOW_M))
         distances = np.linalg.norm(self.route[window] - pos, axis=1)
         return int(window[np.argmin(distances)])
-
+    
+    # Select a lookahead target along the planned route
     def get_target(self, robot):
-
         nearest = self._nearest(robot.pos)
         if not self._predicting:
             self.progress = max(self.progress, nearest)
             nearest = self.progress
-
         lookahead = LOOKAHEAD + LOOKAHEAD_GAIN * abs(robot.v)
-
-        target_distance = min(
-            self.arc[nearest] + lookahead,
-            self.arc[-1]
-        )
-
+        target_distance = min(self.arc[nearest] + lookahead, self.arc[-1])
         self.target = self._point_at(target_distance)[0]
-
         if self.line_clear is not None:
             while (target_distance - self.arc[nearest] > MIN_LOOKAHEAD
                    and not self.line_clear(robot.pos, self.target)):
                 target_distance -= LOOKAHEAD_BACKOFF
                 self.target = self._point_at(target_distance)[0]
-
         return self.target, self.arc[nearest]
 
+    # Generate velocity commands and check if the robot has reached the destination
     def control(self, robot):
-
-        goal_distance = np.linalg.norm(
-            self.goal - robot.pos
-        )
-
+        goal_distance = np.linalg.norm(self.goal - robot.pos)
         if goal_distance <= GOAL_TOLERANCE:
             self.arrived = abs(robot.v) < 0.01
             return 0.0, 0.0
-
         self.arrived = False
-
         return self._command(robot, goal_distance)
-
+    
+    # Predict velocity commands for the local planner without updating route progress
     def steer(self, robot):
-        """The command control() would give for this robot state, without
-        changing the controller. The local planner uses it to predict where
-        following the route will take the robot."""
-
         goal_distance = np.linalg.norm(self.goal - robot.pos)
         if goal_distance <= GOAL_TOLERANCE:
             return 0.0, 0.0
@@ -161,47 +129,27 @@ class PurePursuit:
         self.target = saved_target
         return command
 
+    # Calculate linear and angular velocity commands using Pure Pursuit
     def _command(self, robot, goal_distance):
-
         target, s_robot = self.get_target(robot)
-
+        # Calculate heading error relative to the target
         dx, dy = target - robot.pos
-
         target_heading = np.arctan2(dy, dx)
-
         heading_error = target_heading - robot.theta
-
-        heading_error = (
-            heading_error + np.pi
-        ) % (2 * np.pi) - np.pi
-
+        heading_error = (heading_error + np.pi) % (2 * np.pi) - np.pi
+        # Rotate in place if the robot is facing away from the target
         if abs(heading_error) > TURN_IN_PLACE:
-
-            omega_cmd = np.clip(
-                HEADING_GAIN * heading_error,
-                -OMEGA_MAX,
-                OMEGA_MAX
-            )
-
+            omega_cmd = np.clip(HEADING_GAIN * heading_error, -OMEGA_MAX, OMEGA_MAX)
             return 0.0, omega_cmd
-
         v_cmd = self.speed_limit(s_robot, goal_distance)
-
+        # Reduce speed during sharper turns
         err = abs(heading_error)
         if err > SLIGHT_TURN:
             frac = (err - SLIGHT_TURN) / (TURN_IN_PLACE - SLIGHT_TURN)
             v_cmd *= 1.0 - (1.0 - MIN_TURN_FACTOR) * frac
-
+        # Calculate Pure Pursuit curvature
         distance = max(np.hypot(dx, dy), 1e-6)
-
-        curvature = (
-            2 * np.sin(heading_error) / distance
-        )
-
-        omega_cmd = np.clip(
-            v_cmd * curvature,
-            -OMEGA_MAX,
-            OMEGA_MAX
-        )
-
+        curvature = (2 * np.sin(heading_error) / distance)
+        # Calculate angular velocity while respecting the turning limit
+        omega_cmd = np.clip(v_cmd * curvature, -OMEGA_MAX, OMEGA_MAX)
         return v_cmd, omega_cmd
