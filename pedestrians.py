@@ -1,26 +1,17 @@
-"""Simulated pedestrians on CMU's sidewalks.
-
-Pedestrians are placed on sidewalks near the robot's route. With speed 0 they
-stand still. With a speed they walk trips: each picks a sidewalk point 30-150 m
-away, plans an A* route there along the sidewalks, walks it, and starts a new
-trip on arrival.
-
-How they walk is the social force model (Helbing & Molnar, 1995): each person
-is pulled toward the next point of their route at their own preferred speed and
-pushed away from other people, from the robot and from walls. Unlike the robot,
-pedestrians may use stairs.
-"""
+# Simulate standing and walking pedestrians using the social force model
 
 import cv2
 import numpy as np
-
 import campus_grid as cg
 
 PED_RADIUS = 0.25
 
+# Pedestrian movement and interaction parameters
 RELAX_TIME = 0.5
 PEOPLE_A = 2.0
 PEOPLE_B = 0.3
+
+# Pedestrian interactions with the robot
 ROBOT_A = 5.0
 ROBOT_B = 1.0
 ROBOT_RANGE = 5.0
@@ -28,6 +19,8 @@ ROBOT_LOOKAHEAD = 1.5
 SIDESTEP_A = 3.0
 ROBOT_BEHIND = 0.5
 ROBOT_BEHIND_SIDESTEP = 0.4
+
+# Wall avoidance and pedestrian spacing
 WALL_A = 3.0
 WALL_B = 0.2
 BODY_K = 60.0
@@ -35,6 +28,7 @@ ANISOTROPY = 0.35
 NEIGHBOR_RANGE = 3.0
 MAX_SPEED_FACTOR = 1.3
 
+# Route following and replanning parameters
 LOOKAHEAD_POINTS = 4
 ARRIVE_M = 0.75
 OFF_ROUTE_M = 3.0
@@ -42,9 +36,8 @@ STUCK_S = 4.0
 STUCK_SPEED = 0.1
 WALL_FIELD_RES = 0.2
 
-
+# Create a separate grid that allows pedestrians to use stairs
 def walking_grid(grid, png_path=cg.DEFAULT_MAP):
-    """A copy of the campus grid where stairs are walkable too (for people)."""
     walk = cg.empty_like(grid)
     walk.data = np.asarray(grid.data).copy()
     stairs = cg.load_layer(png_path, 'stairs')
@@ -52,51 +45,36 @@ def walking_grid(grid, png_path=cg.DEFAULT_MAP):
         walk.data[stairs.ravel()] = grid.min_clamp
     return walk
 
-
+# Manage pedestrian positions, velocities, and walking routes
 class Crowd:
-    """A group of pedestrians near a route.
 
-    Attributes:
-        pos: (n, 2) positions in meters (map coordinates)
-        vel: (n, 2) velocities in m/s
-        speed: (n,) preferred walking speed of each pedestrian, m/s (0 = standing)
-        paths: each walking pedestrian's current trip, an (N, 2) route, or None
-        along: index of the route point each pedestrian has reached
-    """
 
     def __init__(self, grid, route, n, speed=(0.0, 0.0), spread_m=20.0,
                  keep_clear_m=4.0, trip_m=(30.0, 150.0), seed=0, png_path=cg.DEFAULT_MAP):
-        """Place n pedestrians on sidewalks within spread_m of the route.
-
-        Args:
-            grid: the robot's campus Grid2D
-            route: (N, 2) robot route; pedestrians spawn near it so they meet
-            n: number of pedestrians
-            speed: (low, high) walking speed range in m/s; (0, 0) = all standing
-            keep_clear_m: no pedestrian starts this close to the route's ends
-            trip_m: (shortest, longest) straight-line length of a walking trip
-            seed: random seed, so a run can be repeated exactly
-        """
+        # Initialize pedestrian grid and random generator
         self.rng = np.random.default_rng(seed)
         self.grid = walking_grid(grid, png_path)
         self.trip_m = trip_m
 
-        prep = cg._prepare(self.grid, 0.5, None, 1.0, cg.SMOOTH_M, cg.MAX_GRADE,
-                           agent_radius=PED_RADIUS)
+        # Identify walkable areas near the robot's route
+        prep = cg._prepare(self.grid, 0.5, None, 1.0, cg.SMOOTH_M, cg.MAX_GRADE, agent_radius=PED_RADIUS)
         main, res_c = prep['main'], prep['res_c']
         near = np.zeros(main.shape, dtype=np.uint8)
         cells = (np.asarray(route) / res_c).astype(int)
         cv2.polylines(near, [cells.reshape(-1, 1, 2)], False, 1, 1)
+        # Expand the spawning area around the route
         k = int(spread_m / res_c)
         near = cv2.dilate(near, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * k + 1,) * 2))
         rr, cc = np.nonzero(main & (near > 0))
         xy = np.c_[cc * res_c + res_c / 2, rr * res_c + res_c / 2]
+        # Keep pedestrians away from the pickup and drop-off points
         ends = np.asarray(route)[[0, -1]]
         far_from_ends = np.min(np.linalg.norm(xy[:, None] - ends[None], axis=2), axis=1)
         self.candidates = xy[far_from_ends > keep_clear_m]
         if len(self.candidates) == 0:
             raise RuntimeError('No sidewalk near the route to place pedestrians on')
 
+        # Randomly generate pedestrian starting positions
         self.walkable = cg.free_mask(self.grid)
         pick = self.rng.choice(len(self.candidates), size=n, replace=len(self.candidates) < n)
         self.pos = self.candidates[pick] + self.rng.uniform(-0.15, 0.15, (n, 2))
@@ -114,11 +92,12 @@ class Crowd:
         self.wall_res = step * self.grid.resolution
         self.wall_dist = (cv2.distanceTransform(coarse, cv2.DIST_L2, 5)
                           * self.wall_res).astype(np.float32)
-
+    
+    # Return the number of pedestrians
     def __len__(self):
         return len(self.pos)
 
-
+    # Add a pedestrian and initialize its movement state
     def add_pedestrian(self, position, speed=0.0):
         self.pos = np.vstack([self.pos, position])
         self.vel = np.vstack([self.vel, [0.0, 0.0]])
@@ -142,7 +121,7 @@ class Crowd:
         self.along[index] = 0.0
         self.stuck_s[index] = 0.0
 
-
+    # Generate a new walking route for a pedestrian
     def _new_trip(self, i):
         """Send pedestrian i along the sidewalks to a random point trip_m away."""
         d = np.linalg.norm(self.candidates - self.pos[i], axis=1)
@@ -161,32 +140,36 @@ class Crowd:
             return
         self.paths[i] = None
 
+    # Find the next target along the pedestrian's route
     def _target(self, i):
-        """The point about 2 m ahead on pedestrian i's route, or None after a new trip
-        could not be planned. Starts a new trip on arrival or when far off course."""
         path = self.paths[i]
+        # Generate a route if none exists
         if path is None:
             self._new_trip(i)
             path = self.paths[i]
             if path is None:
                 return None
+        # Start a new trip after reaching the destination
         if np.linalg.norm(path[-1] - self.pos[i]) < ARRIVE_M:
             self._new_trip(i)
             path = self.paths[i]
             if path is None:
                 return None
+        # Find the closest upcoming point on the route
         k = int(self.along[i])
         window = path[k:k + 30]
         j = int(np.argmin(np.linalg.norm(window - self.pos[i], axis=1)))
+        # Replan if the pedestrian moves too far from the route
         if np.linalg.norm(window[j] - self.pos[i]) > OFF_ROUTE_M:
             self._new_trip(i)
             return self._target(i) if self.paths[i] is not None else None
+        # Update route progress and return the lookahead point
         self.along[i] = k + j
         return path[min(k + j + LOOKAHEAD_POINTS, len(path) - 1)]
 
-
+    # Calculate the repulsive force from nearby walls
+    # Push (m/s^2) away from the nearest walls for points p (m, 2)
     def _wall_push(self, p):
-        """Push (m/s^2) away from the nearest walls for points p (m, 2)."""
         r = np.clip((p[:, 1] / self.wall_res).astype(int), 1, self.wall_dist.shape[0] - 2)
         c = np.clip((p[:, 0] / self.wall_res).astype(int), 1, self.wall_dist.shape[1] - 2)
         d = self.wall_dist[r, c]
@@ -196,14 +179,10 @@ class Crowd:
         norm = np.linalg.norm(g, axis=1, keepdims=True)
         away = np.where(norm > 1e-9, g / np.maximum(norm, 1e-9), 0.0)
         return (WALL_A * np.exp((PED_RADIUS - d) / WALL_B))[:, None] * away
-
+    
+    # Calculate repulsive forces between pedestrians
     @staticmethod
     def _repulsion(diff, dist, reach, a, b, heading):
-        """Push on each walker from a set of others (people or the robot).
-
-        diff: (m, k, 2) vectors from each other to each walker; dist: (m, k)
-        reach: sum of radii; heading: (m, 2) unit walking directions. Someone in
-        front pushes harder than someone behind (anisotropy)."""
         n = diff / np.maximum(dist, 1e-9)[..., None]
         strength = a * np.exp((reach - dist) / b)
         cos_phi = -np.einsum('mkd,md->mk', n, heading)
@@ -212,15 +191,8 @@ class Crowd:
         strength = strength + BODY_K * np.maximum(reach - dist, 0.0)
         return np.einsum('mk,mkd->md', strength, n)
 
-
+    # Calculate pedestrian repulsion from the moving robot
     def _robot_push(self, p, v, heading, robot_pos, robot_vel, reach):
-        """Push (m/s^2) on walkers at p (velocities v, walking directions
-        heading) from a robot at robot_pos moving at robot_vel.
-
-        People react to the closest the robot will come within ROBOT_LOOKAHEAD
-        seconds if both keep going (not just where it is now), with a wide
-        personal space, and step to the side when it comes toward them, so they
-        are out of its way before it gets there."""
         rel = p - robot_pos
         dv = v - robot_vel
         dv2 = np.sum(dv * dv, axis=1)
@@ -251,23 +223,15 @@ class Crowd:
         push += np.where(approaching, aside, 0.0)[:, None] * lean[:, None] * side
         return push
 
+    # Update pedestrian positions and velocities for each time step
     def step(self, dt, robot_pos=None, robot_radius=0.35, robot_vel=None):
-        """Move every walking pedestrian dt seconds.
-
-        Args:
-            dt: time step (s)
-            robot_pos: the robot's (x, y), so people step around it (None = ignore)
-            robot_radius: the robot's radius (m)
-            robot_vel: the robot's velocity (vx, vy) in m/s, so people react to
-                where it is going, not only where it is (None = standing still)
-        """
+        # Skip updates if there are no pedestrians or no elapsed time
         if dt <= 0 or len(self) == 0:
             return
         walking = np.flatnonzero(self.speed > 0)
         self.vel[self.speed <= 0] = 0.0
         if len(walking) == 0:
             return
-
         force = np.zeros((len(walking), 2))
         heading = np.zeros((len(walking), 2))
         for m, i in enumerate(walking):
@@ -295,6 +259,7 @@ class Crowd:
 
         force += self._wall_push(p)
 
+        # Update pedestrian velocity and position
         for m, i in enumerate(walking):
             v = self.vel[i] + force[m] * dt
             vmax = MAX_SPEED_FACTOR * self.speed[i]
@@ -320,11 +285,8 @@ class Crowd:
             if self.stuck_s[i] > STUCK_S:
                 self._new_trip(i)
 
+    # Find an alternative sideways movement when blocked
     def _sidestep(self, i, v, dt, robot_pos, robot_radius):
-        """Pedestrian i's walk is blocked by a body: try half speed to the left
-        or right of where they were heading, toward the side that keeps more
-        room. Returns the new (position, velocity); standing still if neither
-        side is free."""
         s = max(np.linalg.norm(v), 0.5 * self.speed[i])
         if s < 1e-6:
             return self.pos[i].copy(), np.zeros(2)
@@ -342,9 +304,8 @@ class Crowd:
         _, new, sv = max(options, key=lambda o: o[0])
         return new, sv
 
+    # Check whether movement increases overlap with another body
     def _overlaps_more(self, i, new, robot_pos, robot_radius):
-        """True if moving pedestrian i to new would push their body further into
-        another person or the robot (moving apart is always allowed)."""
         others = np.delete(self.pos, i, axis=0)
         reach = np.full(len(others), 2 * PED_RADIUS)
         if robot_pos is not None:
@@ -356,18 +317,15 @@ class Crowd:
         d_old = np.linalg.norm(others - self.pos[i], axis=1)
         return bool(np.any((d_new < reach) & (d_new < d_old)))
 
+   # True if a person at position is fully on walkable ground.
     def valid_position(self, position):
-        """True if a person at position is fully on walkable ground."""
         res = self.grid.resolution
         x, y = position
-
         c0 = int(np.floor((x - PED_RADIUS) / res))
         c1 = int(np.floor((x + PED_RADIUS) / res))
         r0 = int(np.floor((y - PED_RADIUS) / res))
         r1 = int(np.floor((y + PED_RADIUS) / res))
-
         height, width = self.walkable.shape
-
         if r0 < 0 or c0 < 0 or r1 >= height or c1 >= width:
             return False
         return bool(np.all(self.walkable[r0:r1 + 1, c0:c1 + 1]))

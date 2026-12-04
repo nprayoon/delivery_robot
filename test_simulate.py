@@ -1,8 +1,5 @@
-"""Checks for the pedestrian simulation.
-
-Usage:
-    python test_simulate.py
-"""
+#Checks for the pedestrian simulation.
+#Usage: python test_simulate.py
 
 import numpy as np
 
