@@ -1,35 +1,6 @@
-"""The route-planning problem: map, start, goal, rules and costs.
-
-The robot must drive from a start point to a goal point on CMU's sidewalks:
-
-- only on drivable ground: sidewalk cells at least the robot's radius + 15 cm
-  from the edge, no
-  stairs, and in the one big connected piece of sidewalk the robot can reach;
-- never up or down a slope steeper than MAX_GRADE (20%);
-- keeping obstacle_radius meters (center to center) from any obstacle, such
-  as pedestrians the robot has seen.
-
-Among all such paths, a cheaper one is better. The cost of driving straight
-from point a to point b (horizontal length L meters, height change dz) is
-
-    L * (1 + edge penalty)                         distance; prefer the middle
-                                                   (penalty CENTER_WEIGHT at the edge,
-                                                   0 at CENTER_M = 2 m from it)
-    + L * STEEP_WEIGHT * (grade - RAMP_GRADE)      only for grades over 8.3%
-    + CLIMB_WEIGHT * (meters climbed)
-    + DESCENT_WEIGHT * (meters descended)
-
-(the constants are in campus_grid.py). Without elevation only the first line
-counts.
-
-Everything is in map coordinates: meters from the map's south-west corner,
-x east, y north. Internally the problem is a grid of res-meter cells
-(res = 0.5 m), indexed (row, col) with row 0 at the south edge.
-"""
-
+# Define the route planning problem, movement constraints, and path costs
 
 import numpy as np
-
 import campus_grid as cg
 
 PEOPLE_COST = 6.0
@@ -38,30 +9,14 @@ PEOPLE_COST_RANGE = 3.0
 
 
 class PlanningProblem:
-    """A start, a goal, the map and the rules. Planners read it; they never change it.
-
-    Attributes:
-        res: cell size in meters (0.5)
-        drivable: (H, W) bool, cells the robot may drive on (ignoring obstacles)
-        blocked: (H, W) bool, cells too close to an obstacle (all False if none)
-        z: (H, W) ground elevation of each cell in meters (smoothed; zeros if none)
-        edge: (H, W) extra cost factor for being off-center (CENTER_WEIGHT at the
-            edge, falling to 0 at CENTER_M from it)
-        start, goal: (row, col) cells; start_xy, goal_xy: their centers in meters
-        requested_start_xy, requested_goal_xy: the points asked for (doors); start
-            and goal are the nearest cells the robot can actually drive to
-        uses_elevation: whether slopes and climbing count
-    """
 
     def __init__(self, grid, start_xy, goal_xy, elevation=None, elev_res=1.0,
                  obstacles=None, obstacle_radius=0.8, step_m=0.5,
                  climb_weight=cg.CLIMB_WEIGHT, descent_weight=cg.DESCENT_WEIGHT,
                  max_grade=cg.MAX_GRADE, smooth_m=cg.SMOOTH_M, agent_radius=cg.ROBOT_RADIUS,
                  people=None, people_contact=0.75):
-        """people: (k, 2) positions of pedestrians. Unlike obstacles (walls the
-        route can't cross), people only make nearby cells more expensive, so a
-        route goes around them when there is room and squeezes past when there
-        isn't. people_contact: center distance at which the robot touches one."""
+        
+        # Prepare the planning grid and elevation data
         prep = cg._prepare(grid, step_m, elevation, elev_res, smooth_m, max_grade, agent_radius=agent_radius)
         self.grid = grid
         self.res = prep['res_c']
@@ -82,21 +37,19 @@ class PlanningProblem:
 
         self.start = self._nearest_drivable(start_xy)
         self.goal = self._nearest_drivable(goal_xy)
+        # Block cells that overlap obstacles or pedestrians
         self.blocked = self._block(self.obstacles, obstacle_radius)
         if len(self.people):
             self.blocked |= self._block(self.people, people_contact)
+        # Keep the start and goal cells unblocked
         self.blocked[self.start] = self.blocked[self.goal] = False
         self.start_xy = self.xy_of(self.start)
         self.goal_xy = self.xy_of(self.goal)
 
-
+    # Create a delivery planning problem between two campus buildings
     @classmethod
     def between_buildings(cls, pickup, dropoff, floor=None, from_floor=None,
                           png_path=cg.DEFAULT_MAP, obstacles=None, obstacle_radius=0.8):
-        """The delivery problem between two buildings (doors chosen as in campus_grid).
-
-        The chosen doors are kept as problem.pickup and problem.dropoff.
-        """
         grid, _ = cg.load_campus_grid(png_path)
         entrances = cg.load_entrances(png_path)
         elev, elev_res = cg.load_elevation(png_path)
@@ -111,31 +64,25 @@ class PlanningProblem:
 
 
     def cell_of(self, xy):
-        """The (row, col) cell containing point xy (meters)."""
         return int(xy[1] // self.res), int(xy[0] // self.res)
 
     def xy_of(self, cell):
-        """Center of a cell, in meters."""
         return np.array([(cell[1] + 0.5) * self.res, (cell[0] + 0.5) * self.res])
 
     def in_bounds(self, cell):
         return 0 <= cell[0] < self.drivable.shape[0] and 0 <= cell[1] < self.drivable.shape[1]
 
     def is_free(self, cell):
-        """True if the robot may be in this cell (drivable and away from obstacles)."""
         return self.in_bounds(cell) and self.drivable[cell] and not self.blocked[cell]
 
     def random_free_xy(self, rng):
-        """A random point the robot may be at, anywhere on the map (for sampling)."""
         if not hasattr(self, '_free_cells'):
             self._free_cells = np.argwhere(self.drivable & ~self.blocked)
         r, c = self._free_cells[rng.integers(len(self._free_cells))]
         return self.xy_of((r, c)) + rng.uniform(-0.5, 0.5, 2) * self.res
 
-
+    # Calculate the movement cost between two grid cells
     def move_cost(self, a, b):
-        """Cost of driving straight between the centers of cells a and b
-        (usually neighbors), or inf if that move is not allowed."""
         if not (self.is_free(a) and self.is_free(b)):
             return np.inf
         L = np.hypot(a[0] - b[0], a[1] - b[1]) * self.res
@@ -148,16 +95,9 @@ class PlanningProblem:
         steep = L * cg.STEEP_WEIGHT * max(0.0, grade - cg.RAMP_GRADE) if self.uses_elevation else 0.0
         return (L * (1.0 + self.edge[b]) + steep
                 + self.climb_weight * max(dz, 0.0) + self.descent_weight * max(-dz, 0.0))
-
+    
+    # Calculate the total movement cost along a straight segment
     def segment_cost(self, a_xy, b_xy):
-        """Cost of driving in a straight line from point a to point b (meters),
-        or inf if the line crosses anything not allowed (off the sidewalk, stairs,
-        too steep, too close to an obstacle).
-
-        The line is followed cell by cell, adding move_cost between consecutive
-        cells, so a path built from straight segments costs the same as the
-        cell-by-cell A* path along it. Use it to check that a straight segment is drivable.
-        """
         a_xy, b_xy = np.asarray(a_xy, float), np.asarray(b_xy, float)
         n = max(2, int(np.ceil(np.linalg.norm(b_xy - a_xy) / (self.res / 4))) + 1)
         cells = []
@@ -177,19 +117,18 @@ class PlanningProblem:
                 return np.inf
         return total
 
+    # Estimate the remaining cost using octile distance and uphill elevation change
     def heuristic(self, cell):
-        """A*'s estimate of the cost from cell to the goal; never more than the
-        real cost: octile distance + CLIMB_WEIGHT * net height still to climb."""
         dr, dc = abs(self.goal[0] - cell[0]), abs(self.goal[1] - cell[1])
         octile = (max(dr, dc) + (np.sqrt(2.0) - 1.0) * min(dr, dc)) * self.res
         return octile + self.climb_weight * max(0.0, self.z[self.goal] - self.z[cell])
 
 
     def path_cost(self, path):
-        """Total cost of a path of points (sum of segment_cost); inf if invalid."""
         path = np.asarray(path, dtype=float)
         return float(sum(self.segment_cost(a, b) for a, b in zip(path[:-1], path[1:])))
-
+    
+    # Evaluate route validity and performance metrics
     def evaluate(self, path):
         """Numbers to compare planners: validity, length, cost, climbing, steepest grade."""
         path = np.asarray(path, dtype=float)
@@ -211,18 +150,15 @@ class PlanningProblem:
             'goal_error_m': float(np.linalg.norm(path[-1] - self.goal_xy)),
         }
 
-
+    # Find the closest drivable cell to a requested position
     def _nearest_drivable(self, xy):
         rr, cc = np.nonzero(self.drivable)
         d = ((cc + 0.5) * self.res - xy[0]) ** 2 + ((rr + 0.5) * self.res - xy[1]) ** 2
         i = int(np.argmin(d))
         return int(rr[i]), int(cc[i])
 
+    # Calculate additional movement costs near pedestrians
     def _people_cost(self, people, contact):
-        """Extra cost per meter driven in each cell for being near people:
-        PEOPLE_COST at touching distance, falling off over PEOPLE_COST_SCALE
-        meters, ignored beyond PEOPLE_COST_RANGE. Never infinite: people are
-        not walls."""
         cost = np.zeros(self.drivable.shape)
         H, W = cost.shape
         reach = int(np.ceil(PEOPLE_COST_RANGE / self.res))
@@ -238,7 +174,8 @@ class PlanningProblem:
             block = cost[np.ix_(rows, cols)]
             cost[np.ix_(rows, cols)] = np.maximum(block, near)
         return cost
-
+    
+    # Mark cells within the obstacle clearance radius as blocked
     def _block(self, obstacles, radius):
         blocked = np.zeros(self.drivable.shape, dtype=bool)
         H, W = blocked.shape
