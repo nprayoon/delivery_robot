@@ -1,7 +1,6 @@
 import numpy as np
 
 DT = 0.1
-
 ROBOT_RADIUS = 0.5
 
 V_MAX = 1.6
@@ -9,26 +8,21 @@ A_MAX = 1.0
 D_MAX = 1.0
 
 REVERSE_A_MAX = 0.4
-
 OMEGA_MAX = 1.5
 ALPHA_MAX = 1.0
 
 class Robot:
 
     def __init__(self, x, y, theta=0.0):
-
         self.x = float(x)
         self.y = float(y)
         self.theta = float(theta)
-
         self.v = 0.0
         self.omega = 0.0
-
 
     @property
     def pos(self):
         return np.array([self.x, self.y])
-
     @property
     def heading(self):
         return np.array([
@@ -54,16 +48,12 @@ class Robot:
 
 
 if __name__ == "__main__":
-
     robot = Robot(0, 0, 0)
-
     for i in range(30):
         robot.step(1.2, 0.0)
-
     print("Starting braking test")
     print("Initial position:", robot.pos)
     print("Initial speed:", robot.v)
-
     for i in range(30):
         robot.step(0.0, 0.0)
         print(
