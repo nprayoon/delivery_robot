@@ -1,40 +1,16 @@
-"""CMU campus map as an Assignment 2 occupancy grid.
-
-Ties the OpenStreetMap campus PNG (from make_campus_map.py) to the
-Assignment 2 mapping code:
-
-- load_campus_grid() turns the PNG into a Grid2D (the "ground truth" world).
-- make_mapper() builds the Assignment 2 Sensor, Observer and Mapper on top of
-  it, so a robot can ray-cast against campus and build its own map.
-- plan_route() finds a sidewalk route between two points (A*).
-- load_entrances() / find_entrance() give each building's delivery points
-  (just outside its doors), so a delivery is plan_route() between two of them.
-
-Coordinates are meters from the map's south-west corner: x points east, y
-points north. That is the same convention Grid2D uses (cell (0, 0) at the
-origin), so points from the simulator can be passed to Grid2D directly.
-
-Run this file for a demo delivery: the robot drives from one building's
-entrance to another's, maps the way with the Assignment 2 Mapper, and the
-result is saved to docs/campus_grid_demo.png.
-
-    python campus_grid.py                      (asks for buildings and floors)
-    python campus_grid.py --list
-    python campus_grid.py --from "Cohon University Center" --to "Baker Hall"
-    python campus_grid.py --from "Hunt Library" --to "Wean Hall" --floor 5
-    python campus_grid.py --from "Cohon University Center" --to "Doherty Hall" --floor A
-"""
+# Campus occupancy grid, terrain-aware route planning, and mapping using Assignment 2
+# Coordinates are in meters from the southwest corner of the campus map
 
 import argparse
 import json
 import sys
 import time
 from pathlib import Path
-
 import cv2
 import numpy as np
 from PIL import Image
 
+# Load the Assignment 2 mapping library
 HERE = Path(__file__).resolve().parent
 A2_MAPPER = HERE.parent / 'assignment2-handout' / 'mapper_py'
 sys.path.insert(0, str(A2_MAPPER))
@@ -50,40 +26,26 @@ DEFAULT_MAP = HERE / 'maps' / 'cmu_campus.png'
 MIN_CLAMP = 0.001
 MAX_CLAMP = 0.999
 
-
+# Load the grayscale campus map and its metadata
 def load_png(png_path=DEFAULT_MAP):
-    """Return (gray, meta): the map as a grayscale array (row 0 = south) and its settings."""
     png_path = Path(png_path)
     meta = json.loads(png_path.with_suffix('.json').read_text())
     gray = np.array(Image.open(png_path).convert('L'))[::-1, :]
     return gray, meta
 
-
+# Load a map layer as a boolean array
 def load_layer(png_path, name):
-    """A boolean layer saved next to the map, e.g. 'buildings' or 'stairs'
-    (row 0 = south), or None for maps made without it."""
     path = Path(png_path).with_name(Path(png_path).stem + f'_{name}.png')
     if not path.exists():
         return None
     return np.array(Image.open(path).convert('L'))[::-1, :] > 127
 
-
+# Load building footprints from the campus map
 def load_buildings(png_path=DEFAULT_MAP):
-    """Boolean building footprints (row 0 = south), or None for maps made without them."""
     return load_layer(png_path, 'buildings')
 
-
+# Load building entrances and use curbside locations for unreachable doors
 def load_entrances(png_path=DEFAULT_MAP, reachable_only=True):
-    """Delivery entrances saved by make_campus_map.py (empty list if none).
-
-    Each entrance is a dict with 'building', 'entrance' (OSM type, e.g. main),
-    'source' ('osm' or 'estimated'), 'door_xy' and 'delivery_xy' (meters, map
-    coordinates). The robot should stop at delivery_xy, just outside the door.
-    By default, entrances the robot cannot reach on this map are left out,
-    except that a door reachable only by stairs (or otherwise cut off) is kept
-    with 'curbside': True and its delivery_xy moved to the closest point the
-    robot can reach ('curbside_m' away from the door).
-    """
     path = Path(png_path).with_name(Path(png_path).stem + '_entrances.json')
     entrances = json.loads(path.read_text()) if path.exists() else []
     if not reachable_only:
@@ -96,30 +58,21 @@ def load_entrances(png_path=DEFAULT_MAP, reachable_only=True):
             usable.append(dict(e, curbside=True, delivery_xy=e['curbside_xy']))
     return usable
 
-
+# Return a sorted list of buildings with delivery entrances
 def building_names(entrances):
-    """Sorted names of the buildings that have at least one delivery entrance."""
     return sorted({e['building'] for e in entrances})
 
-
+# Select a building entrance based on accessibility, floor, and distance
 def find_entrance(entrances, building, near_xy=None, floor=None, hard=None):
-    """The entrance to deliver to for a building name (case-insensitive, partial ok).
-
-    Prefers an exact name match, then a door the robot can reach (over a
-    curbside drop-off, or a door for which hard(entrance) is True, e.g. one on
-    ground too steep to drive to), then (when floor is given) the door whose
-    floor is closest to it, then a 'main' entrance, then the entrance closest
-    to near_xy (for example, where the robot starts).
-    """
+    # Find entrances matching the requested building name
     key = building.lower()
     matches = [e for e in entrances if key in e['building'].lower()]
     if not matches:
         raise ValueError(f'No entrance found for {building!r}. Buildings with entrances: '
                          + ', '.join(building_names(entrances)))
     matches = [e for e in matches if e['building'].lower() == key] or matches
-
     target = floor_index(matches[0], floor) if floor is not None else None
-
+    # Rank entrances by accessibility, floor difference, entrance type, and distance
     def rank(e):
         floor_gap = (abs(e['floor_index'] - target)
                      if target is not None and e.get('floor_index') is not None else 0)
@@ -127,23 +80,17 @@ def find_entrance(entrances, building, near_xy=None, floor=None, hard=None):
                 if near_xy is not None else 0.0)
         difficult = bool(e.get('curbside')) or (hard is not None and hard(e))
         return (difficult, floor_gap, e['entrance'] != 'main', dist)
-
     return min(matches, key=rank)
 
-
+# Calculate the distance from a point to the nearest drivable cell
 def drivable_gap(grid, xy, elevation=None, elev_res=1.0, step_m=0.5):
-    """Meters from point xy to the nearest place the robot can drive to (the
-    area plan_route uses, which respects stairs and the grade limit)."""
     prep = _prepare(grid, step_m, elevation, elev_res, SMOOTH_M, MAX_GRADE)
     rr, cc = np.nonzero(prep['main'])
     rc = prep['res_c']
     return float(np.min(np.hypot(cc * rc + rc / 2 - xy[0], rr * rc + rc / 2 - xy[1])))
 
-
+# Convert a building floor name into its corresponding floor index
 def floor_index(e, floor):
-    """Position of a requested floor name ('A', '3', 'LL') in an entrance's
-    building, comparable with e['floor_index']. Raises ValueError for a floor
-    the building does not have."""
     name = str(floor).strip().upper()
     floors = e.get('building_floors')
     if floors:
@@ -155,9 +102,8 @@ def floor_index(e, floor):
         return int(name) - 1
     raise ValueError(f"{e['building']} has no floor plan; use a floor number")
 
-
+# Return the floor name and how it was determined
 def floor_text(e):
-    """How the entrance's floor is known, e.g. 'floor A' or 'floor ~2 (...)'."""
     if e.get('floor') is None:
         return ''
     if e.get('floor_source') == 'osm':
@@ -168,26 +114,14 @@ def floor_text(e):
         return f"floor ~{e['floor']} (estimated from terrain, CMU floor-plan names)"
     return f"floor ~{e['floor']} (estimated from terrain)"
 
-
+# Create a short floor label and indicate estimated floors
 def floor_label(e):
-    """Short floor label for figures: 'A' when known, '~A' when estimated."""
     if e.get('floor') is None:
         return ''
     return ('' if e.get('floor_source') in ('osm', 'user') else '~') + str(e['floor'])
 
-
+# Convert the campus map into an Assignment 2 occupancy grid
 def load_campus_grid(png_path=DEFAULT_MAP):
-    """Load the campus PNG into an Assignment 2 Grid2D.
-
-    Gives the same result as png_to_grid2d() but fills the grid with numpy
-    instead of a Python loop over every cell. The cells are stored as a numpy
-    array rather than a list (Grid2D indexes and assigns them the same way),
-    which keeps a 10-million-cell map at 80 MB instead of hundreds.
-
-    Returns:
-        grid: (Grid2D) occupied cells at max_clamp, free at min_clamp, unknown at 0
-        meta: (dict) resolution, size and location of the map
-    """
     gray, meta = load_png(png_path)
     H, W = gray.shape
     if (W, H) != (meta['width_cells'], meta['height_cells']):
@@ -201,54 +135,34 @@ def load_campus_grid(png_path=DEFAULT_MAP):
     grid.data = logodds.ravel()
     return grid, meta
 
-
+# Create an unknown occupancy grid with the specified dimensions and resolution
 def empty_like_size(res, W, H):
-    """An all-unknown Grid2D whose cells are a numpy array."""
     grid = Grid2D(res, W, H, MIN_CLAMP, MAX_CLAMP)
     grid.data = np.zeros(grid.N)
     return grid
 
-
+# Create an unknown occupancy grid matching an existing grid
 def empty_like(grid):
-    """A new, all-unknown Grid2D with the same size and resolution."""
     return empty_like_size(grid.resolution, grid.width, grid.height)
 
-
+# Initialize the Assignment 2 sensor, observer, and mapper
 def make_mapper(gt_grid, max_range=8.0, num_rays=180):
-    """Assignment 2 mapping stack on the campus.
-
-    The Observer ray-casts against the ground-truth campus grid (the "real
-    world"); the Mapper updates a separate, initially unknown grid (what the
-    robot has seen so far).
-
-    Returns:
-        mapper: (Mapper) call mapper.add_obs(Point(x, y)) at each robot position
-        robot_grid: (Grid2D) the map the robot builds
-    """
     robot_grid = empty_like(gt_grid)
     sensor = Sensor(max_range=max_range, num_rays=num_rays)
     mapper = Mapper(robot_grid, sensor, Observer(gt_grid))
     return mapper, robot_grid
 
-
+# Check if a world coordinate is inside the map and on a free cell
 def is_free(grid, x, y):
-    """True if the point (x, y) in meters is inside the map and on a free cell."""
     cell = grid.point_to_cell(Point(x, y))
     return grid.inQ(cell) and grid.freeQ(cell)
 
-
+# Return a boolean mask of all free cells
 def free_mask(grid):
-    """Boolean (height, width) array of free cells, row 0 = south."""
     return np.asarray(grid.data).reshape(grid.height, grid.width) < grid.free_thres
 
-
+# Load campus elevation data and its resolution
 def load_elevation(png_path=DEFAULT_MAP):
-    """Ground elevation saved by make_campus_map.py, or (None, None) if there is none.
-
-    Returns:
-        elev: (H, W) float32 meters above sea level, row 0 = south (like Grid2D)
-        res: meters per elevation sample
-    """
     png_path = Path(png_path)
     path = png_path.with_name(png_path.stem + '_elevation.npy')
     if not path.exists():
@@ -256,7 +170,7 @@ def load_elevation(png_path=DEFAULT_MAP):
     meta = json.loads(png_path.with_suffix('.json').read_text())
     return np.load(path)[::-1].astype(np.float32), meta.get('elevation_res_m', 1.0)
 
-
+# Estimate elevation at world coordinates using bilinear interpolation
 def elevation_at(elev, elev_res, xy):
     """Bilinear elevation (m) at points xy, an (N, 2) array in map meters."""
     xy = np.atleast_2d(np.asarray(xy, dtype=float))
@@ -276,25 +190,15 @@ STEEP_WEIGHT = 20.0
 CENTER_WEIGHT = 1.0
 CENTER_M = 2.0
 CLEARANCE_MARGIN = 0.15
-
-
 SMOOTH_M = 2.0
-
 _PREPARED = {}
 
-
+# Prepare and cache a planning grid based on clearance and terrain constraints
 def _prepare(grid, step_m, elevation, elev_res, smooth_m, max_grade, agent_radius=ROBOT_RADIUS):
-    """Coarse planning grid, cached per map and settings.
-
-    Returns a dict with the drivable cells ('main'), their smoothed elevation
-    ('z'), the edge penalty ('edge') and the coarse cell size ('res_c').
-    """
     key = (id(grid), step_m, id(elevation), elev_res, smooth_m, max_grade, agent_radius)
     if key in _PREPARED:
         return _PREPARED[key]
-
     free = free_mask(grid).astype(np.uint8)
-
     clearance = cv2.distanceTransform(
         free,
         cv2.DIST_L2,
@@ -302,12 +206,8 @@ def _prepare(grid, step_m, elevation, elev_res, smooth_m, max_grade, agent_radiu
     ) * grid.resolution
 
     k = max(1, int(round(step_m / grid.resolution)))
-
     coarse = clearance[k // 2::k, k // 2::k]
-
     ok = coarse > agent_radius + CLEARANCE_MARGIN
-
-    
     Hc, Wc = ok.shape
     res_c = k * grid.resolution
 
@@ -340,20 +240,14 @@ def _prepare(grid, step_m, elevation, elev_res, smooth_m, max_grade, agent_radiu
                         label[nr, nc] = lab
                         stack.append((nr, nc))
         sizes.append(count)
-
     if len(sizes) == 1:
-        raise RuntimeError(
-            "No drivable cells for the requested clearance"
-        )
-
+        raise RuntimeError("No drivable cells for the requested clearance")
     main = label == int(np.argmax(sizes))
-
-    prep = {'main': main, 'z': z, 'res_c': res_c,
-            'edge': CENTER_WEIGHT * np.clip(1.0 - coarse / CENTER_M, 0.0, 1.0)}
+    prep = {'main': main, 'z': z, 'res_c': res_c, 'edge': CENTER_WEIGHT * np.clip(1.0 - coarse / CENTER_M, 0.0, 1.0)}
     _PREPARED[key] = prep
     return prep
 
-
+# Smooth elevation data to reduce noise while preserving terrain slopes
 def smooth_elevation(elevation, elev_res, smooth_m=SMOOTH_M):
     """Gaussian-smoothed terrain, so a curb or a 1 m data bump does not read as
     a steep slope while real hills stay."""
@@ -361,56 +255,14 @@ def smooth_elevation(elevation, elev_res, smooth_m=SMOOTH_M):
         return elevation
     return cv2.GaussianBlur(elevation, (0, 0), smooth_m / elev_res)
 
-
+# Plan a terrain-aware route using A*
+# Costs include distance, elevation changes, steep slopes, and obstacle proximity
+# Temporary obstacles block cells while pedestrians add traversal costs
 def plan_route(grid, start_xy, goal_xy, step_m=0.5, elevation=None, elev_res=1.0,
                climb_weight=CLIMB_WEIGHT, descent_weight=DESCENT_WEIGHT,
                max_grade=MAX_GRADE, smooth_m=SMOOTH_M, obstacles=None, obstacle_radius=0.8, agent_radius=ROBOT_RADIUS,
                people=None):
-    """A* along the sidewalks from start to goal.
 
-    obstacles are walls the route can't cross (within obstacle_radius); people
-    only make the route more expensive near them (see PlanningProblem).
-
-    Plans on a coarser copy of the grid (step_m per cell) to stay fast, on the
-    largest connected piece of sidewalk, from the free cells nearest to the
-    requested start and goal.
-
-    Cost of one step of horizontal length L (meters) that changes height by dz:
-
-        L * (1 + CENTER_WEIGHT * edge closeness)        distance, prefer the middle
-                                                        (closeness 1 at the edge, 0 at
-                                                        CENTER_M = 2 m from it)
-        + L * STEEP_WEIGHT * (grade - RAMP_GRADE)       only above ramp steepness
-        + climb_weight * max(dz, 0)                     energy to climb
-        + descent_weight * max(-dz, 0)                  care going down
-
-    and steps steeper than max_grade are not allowed. Slopes are measured on
-    terrain smoothed over smooth_m meters (see smooth_elevation). Without an
-    elevation grid only the first line applies.
-
-    Heuristic (admissible, so A* still finds the cheapest route):
-
-        h = octile distance to the goal + climb_weight * max(0, z_goal - z)
-
-    Every step costs at least its length, the octile distance is the shortest
-    possible 8-connected path, and any route must climb at least the net height
-    gain, so h never overestimates the remaining cost.
-
-    obstacles: optional (K, 2) points (e.g. pedestrians) the route must keep
-    obstacle_radius meters away from, measured center to center. They are
-    temporary: they block the route but are not part of the map.
-
-    Start and goal snap to the nearest cell the robot can drive to: the largest
-    connected piece of sidewalk, joined only by steps within the grade limit.
-    route[0] and route[-1] show where that is; compare them with start_xy and
-    goal_xy to see how far from a door the robot actually gets.
-
-    Returns:
-        route: (N, 2) array of (x, y) points in meters, step_m apart
-
-    The search itself lives in planners/astar.py, on the shared problem
-    definition in planners/problem.py.
-    """
     from planners.astar import astar
     from planners.problem import PlanningProblem
     problem = PlanningProblem(grid, start_xy, goal_xy, elevation=elevation, elev_res=elev_res,
@@ -421,12 +273,8 @@ def plan_route(grid, start_xy, goal_xy, step_m=0.5, elevation=None, elev_res=1.0
                               people=people)
     return astar(problem)
 
-
+# Calculate route distance, elevation changes, and maximum grade
 def route_profile(route, elevation, elev_res, smooth_m=SMOOTH_M):
-    """Distance along the route, elevation, and summary numbers for printing.
-
-    Uses the same smoothed terrain as plan_route, so the steepest grade here is
-    the one the planner limited."""
     d = np.r_[0, np.cumsum(np.linalg.norm(np.diff(route, axis=0), axis=1))]
     z = elevation_at(smooth_elevation(elevation, elev_res, smooth_m), elev_res, route)
     dz = np.diff(z)
@@ -436,10 +284,9 @@ def route_profile(route, elevation, elev_res, smooth_m=SMOOTH_M):
              'descent_m': float(-dz[dz < 0].sum()), 'max_grade': float(np.max(grade))}
     return d, z, stats
 
-
+# Run a delivery demonstration using the campus map and Assignment 2 mapper
 def demo(png_path=DEFAULT_MAP, pickup='Cohon University Center', dropoff='Baker Hall',
          out=HERE / 'docs' / 'campus_grid_demo.png', floor=None, from_floor=None):
-    """Deliver from one building's entrance to another's, mapping on the way."""
     import matplotlib
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
@@ -466,19 +313,9 @@ def demo(png_path=DEFAULT_MAP, pickup='Cohon University Center', dropoff='Baker 
     _demo_rest(gt, png_path, entrances, elev, elev_res, start, goal, route, seg,
                floor, floor_gap, out)
 
-
+# Select pickup and drop-off entrances and plan the delivery route
 def plan_delivery(gt, entrances, elev, elev_res, pickup, dropoff, floor=None,
                   from_floor=None, verbose=True):
-    """Choose the pickup and drop-off doors and plan the robot's route.
-
-    Leaves by the pickup door nearest the destination and arrives by the
-    drop-off door nearest the start, honouring the requested floors where the
-    robot can reach a door on them. With verbose, prints what was chosen.
-
-    Returns a dict with 'start' and 'goal' (entrance records), 'route' ((N, 2)
-    meters), 'floor' (the requested drop-off floor, normalized) and
-    'floor_gap' (floors between the requested and the delivered floor).
-    """
     say = print if verbose else (lambda *a, **k: None)
 
     def hard(e):
@@ -535,11 +372,9 @@ def plan_delivery(gt, entrances, elev, elev_res, pickup, dropoff, floor=None,
     return {'start': start, 'goal': goal, 'route': route, 'floor': floor,
             'floor_gap': floor_gap}
 
-
+# Compare planned routes, simulate mapping, and generate visualization figures
 def _demo_rest(gt, png_path, entrances, elev, elev_res, start, goal, route, seg,
                floor, floor_gap, out):
-    """The demo after planning: compare with a slope-blind route, map the drive
-    with the Assignment 2 Mapper, and draw the figure."""
     import matplotlib
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
@@ -548,6 +383,7 @@ def _demo_rest(gt, png_path, entrances, elev, elev_res, start, goal, route, seg,
     res = gt.resolution
     W_m, H_m = gt.width * res, gt.height * res
     free = free_mask(gt)
+    # Compare routes with and without elevation constraints
     flat = None
     if elev is not None:
         flat = plan_route(gt, start['delivery_xy'], goal['delivery_xy'])
@@ -557,31 +393,35 @@ def _demo_rest(gt, png_path, entrances, elev, elev_res, start, goal, route, seg,
                   f"descent {s['descent_m']:4.1f} m, steepest {s['max_grade'] * 100:4.1f}%")
     else:
         print(f'  {seg[-1]:.0f} m (no elevation data: rerun make_campus_map.py)')
-
+    
+    # Sample robot positions at one-meter intervals along the route
     stops = np.interp(np.arange(0, seg[-1], 1.0), seg, np.arange(len(route)))
     poses = [route[int(round(i))] for i in stops]
+    # Build the occupancy map using the Assignment 2 mapper
     mapper, robot_grid = make_mapper(gt, max_range=8.0, num_rays=180)
     t0 = time.perf_counter()
     for p in poses:
         mapper.add_obs(Point(float(p[0]), float(p[1])))
     print(f'Mapped from {len(poses)} positions in {time.perf_counter() - t0:.1f} s')
-
+    # Assign colors to buildings, sidewalks, and blocked areas
     buildings = load_buildings(png_path)
     rgb = np.empty(free.shape + (3,), dtype=np.uint8)
     rgb[:] = (38, 52, 44)
     if buildings is not None:
         rgb[buildings] = (150, 158, 172)
     rgb[free] = (244, 241, 234)
-
+    # Calculate the map region surrounding the delivery route
     mid = (route.min(axis=0) + route.max(axis=0)) / 2
     side = min((route.max(axis=0) - route.min(axis=0)).max() + 24, W_m, H_m)
     lo = np.clip(mid - side / 2, 0, [W_m - side, H_m - side])
     hi = lo + side
     r0, r1 = int(lo[1] / res), int(np.ceil(hi[1] / res))
     c0, c1 = int(lo[0] / res), int(np.ceil(hi[0] / res))
+    # Convert occupancy log-odds into probabilities
     lodds = np.asarray(robot_grid.data).reshape(gt.height, gt.width)[r0:r1, c0:c1]
     prob = 1.0 / (1.0 + np.exp(-lodds))
     known = lodds != 0
+    # Assign colors to known and unknown cells
     zoom = np.empty(lodds.shape + (3,), dtype=np.uint8)
     zoom[:] = (88, 98, 112)
     shade = (244 * (1 - prob[known]) + 20 * prob[known]).astype(np.uint8)
@@ -591,7 +431,7 @@ def _demo_rest(gt, png_path, entrances, elev, elev_res, start, goal, route, seg,
     stairs = load_layer(png_path, 'stairs')
     if stairs is not None:
         rgb[stairs & ~free] = (214, 69, 80)
-
+    # Initialize the figure and subplot layout
     fig = plt.figure(figsize=(20, 11))
     gs = fig.add_gridspec(2, 2, width_ratios=[W_m / H_m, 1.0], height_ratios=[2.2, 1])
     axs = [fig.add_subplot(gs[:, 0]), fig.add_subplot(gs[0, 1])]
@@ -680,7 +520,7 @@ def _demo_rest(gt, png_path, entrances, elev, elev_res, start, goal, route, seg,
     fig.savefig(out, dpi=200, bbox_inches='tight')
     print(f'Saved {out}')
 
-
+# Summarize building entrances and available floors
 def describe_building(name, entrances):
     """One line about a building's doors and floors, e.g. for --list."""
     mine = sorted((e for e in entrances if e['building'] == name and e.get('floor')),
@@ -692,7 +532,7 @@ def describe_building(name, entrances):
                if doors else '')
             + (f"; all floors {', '.join(plan)}" if plan else '') + ')')
 
-
+# Prompt the user to select a building by name or number
 def ask_building(prompt, names):
     """Ask for a building by its number in the list or (part of) its name."""
     while True:
@@ -710,9 +550,8 @@ def ask_building(prompt, names):
             print(f'  No building matches {answer!r}. Type a number from the list '
                   f'or part of a name.')
 
-
+# Prompt the user to select a valid building floor
 def ask_floor(prompt, building, entrances):
-    """Ask for a floor of a building; Enter means any floor (returns None)."""
     sample = next(e for e in entrances if e['building'] == building)
     while True:
         answer = input(prompt).strip()
@@ -724,9 +563,8 @@ def ask_floor(prompt, building, entrances):
         except ValueError as err:
             print(f'  {err}')
 
-
+# Run an interactive delivery demonstration
 def interactive(png_path=DEFAULT_MAP):
-    """Ask in the terminal for pickup and drop-off buildings and floors, then deliver."""
     entrances = load_entrances(png_path)
     if not entrances:
         raise SystemExit('This map has no entrances saved; rerun make_campus_map.py')
@@ -747,7 +585,6 @@ def interactive(png_path=DEFAULT_MAP):
         if input('\nAnother delivery? [y/N] ').strip().lower() not in ('y', 'yes'):
             return
         print()
-
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(
