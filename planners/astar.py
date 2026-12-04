@@ -1,32 +1,11 @@
-"""A* search for the delivery robot.
-
-A* explores the grid of cells outward from the start, always expanding the
-cell with the smallest f = g + h:
-
-    g = cost of the best path found so far from the start to the cell
-    h = problem.heuristic(cell), an estimate of the cost left to the goal
-
-Because h never overestimates the real remaining cost (it is "admissible"),
-the first time the goal is taken off the queue its path is the cheapest one
-on the grid. Each cell connects to its 8 neighbors; a move's cost is
-problem.move_cost (distance, slope and climbing; inf if not allowed).
-"""
+# A* global path planning with distance, slope, and elevation costs
 
 import heapq
-
 import numpy as np
 
-
+# Find the lowest-cost route between the start and goal cells
 def astar(problem):
-    """Cheapest path from problem.start to problem.goal on the problem's grid.
-
-    Returns:
-        path: (N, 2) array of (x, y) points in meters, one per cell (0.5 m apart,
-            0.71 m on diagonals), from problem.start_xy to problem.goal_xy
-
-    Raises:
-        RuntimeError: no path exists (for example, obstacles close every way through)
-    """
+    # Retrieve map information and planning constraints
     start, goal = problem.start, problem.goal
     H, W = problem.drivable.shape
     free = problem.drivable & ~problem.blocked
@@ -35,18 +14,20 @@ def astar(problem):
     from campus_grid import RAMP_GRADE, STEEP_WEIGHT
     steep_w = STEEP_WEIGHT if problem.uses_elevation else 0.0
     sqrt2 = np.sqrt(2.0)
-
+    # Initialize path costs, parent cells, and priority queue
     cost = {start: 0.0}
     came = {start: None}
     queue = [(problem.heuristic(start), start)]
     closed = set()
     while queue:
+        # Expand the cell with the lowest estimated total cost
         _, cur = heapq.heappop(queue)
         if cur == goal:
             break
         if cur in closed:
             continue
         closed.add(cur)
+        # Explore the eight neighboring cells
         for dr in (-1, 0, 1):
             for dc in (-1, 0, 1):
                 nb = (cur[0] + dr, cur[1] + dc)
@@ -64,10 +45,12 @@ def astar(problem):
                     cost[nb] = g
                     came[nb] = cur
                     heapq.heappush(queue, (g + problem.heuristic(nb), nb))
+    # Report failure if no valid route exists
     if goal not in came:
         raise RuntimeError('No sidewalk route between start and goal')
-
+    # Reconstruct the route by tracing parent cells
     cells = [goal]
     while came[cells[-1]] is not None:
         cells.append(came[cells[-1]])
+    # Convert grid cells to map coordinates in start-to-goal order
     return np.array([problem.xy_of(c) for c in reversed(cells)])
