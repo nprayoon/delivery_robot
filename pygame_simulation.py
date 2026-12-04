@@ -1,8 +1,15 @@
-import pygame
-import numpy as np
-import campus_grid as cg
+import argparse
+import csv
+import os
+import sys
+from datetime import datetime
 from pathlib import Path
 
+import pygame
+import numpy as np
+import matplotlib.pyplot as plt
+
+import campus_grid as cg
 from simulate import _background
 from robot_model import Robot, V_MAX, OMEGA_MAX, ROBOT_RADIUS
 from collision import CollisionChecker
@@ -11,15 +18,8 @@ from route_smoothing import RouteSmoother
 from pedestrians import Crowd, PED_RADIUS
 from local_planner import LocalPlanner, PED_BUFFER, PREDICTION_TIME
 
-import csv
-import matplotlib.pyplot as plt
-from datetime import datetime
-import sys
-import os
-
 HERE = Path(__file__).resolve().parent
 
-import argparse
 _parser = argparse.ArgumentParser(description="CMU delivery robot simulation")
 _parser.add_argument("--from", dest="pickup", default=None,
                      help='pickup building (default: "Cohon University Center")')
@@ -38,9 +38,7 @@ BATCH_MODE = ARGS.batch
 BATCH_DT = 0.05
 BATCH_TIMEOUT = 400.0
 
-BATCH_OUTPUT_DIR = HERE / "results" / (
-    "batch_" + datetime.now().strftime("%Y%m%d_%H%M%S")
-)
+BATCH_OUTPUT_DIR = HERE / "results" / ("batch_" + datetime.now().strftime("%Y%m%d_%H%M%S"))
 
 BATCH_PICKUP = ARGS.pickup or "Cohon University Center"
 BATCH_DROPOFF = ARGS.dropoff or "Warner Hall"
@@ -158,202 +156,82 @@ FOLLOW_ROBOT_SIZE = 30
 MAIN_ROBOT_SIZE = round(0.8 * FOLLOW_ROBOT_SIZE)
 
 
-def world_to_screen(
-    x, y,
-    cam_x, cam_y,
-    cam_zoom,
-    panel_width,
-    panel_height
-):
-
+def world_to_screen(x, y, cam_x, cam_y, cam_zoom, panel_width, panel_height):
     pixels_per_meter = BASE_SCALE * cam_zoom / cell
-
     px = panel_width / 2 + (x - cam_x) * pixels_per_meter
-
     py = panel_height / 2 - (y - cam_y) * pixels_per_meter
-
     return int(px), int(py)
 
-def screen_to_world(
-    px, py,
-    cam_x, cam_y,
-    cam_zoom,
-    panel_width,
-    panel_height
-):
-
+def screen_to_world(px, py, cam_x, cam_y, cam_zoom, panel_width, panel_height):
     pixels_per_meter = BASE_SCALE * cam_zoom / cell
-
-    world_x = cam_x + (
-        px - panel_width / 2
-    ) / pixels_per_meter
-
-    world_y = cam_y - (
-        py - panel_height / 2
-    ) / pixels_per_meter
-
+    world_x = cam_x + (px - panel_width / 2) / pixels_per_meter
+    world_y = cam_y - (py - panel_height / 2) / pixels_per_meter
     return np.array([world_x, world_y])
 
 def mouse_to_world(position):
     if main_rect.collidepoint(position):
-        return screen_to_world(
-            position[0] - MAIN_X, position[1] - MAIN_Y,
-            camera_x, camera_y, zoom, MAIN_WIDTH, MAIN_HEIGHT
-        )
-
+        return screen_to_world(position[0] - MAIN_X, position[1] - MAIN_Y, camera_x, camera_y, zoom, MAIN_WIDTH, MAIN_HEIGHT)
     elif follow_rect.collidepoint(position):
-        return screen_to_world(
-            position[0] - FOLLOW_X, position[1] - FOLLOW_Y,
-            x, y, follow_zoom, FOLLOW_SIZE, FOLLOW_SIZE
-        )
-
+        return screen_to_world(position[0] - FOLLOW_X, position[1] - FOLLOW_Y, x, y, follow_zoom, FOLLOW_SIZE, FOLLOW_SIZE)
     return None
 
 def find_pedestrian(position, selection_radius):
-
     if len(crowd) == 0:
         return None
-
-    distances = np.linalg.norm(
-        crowd.pos - position,
-        axis=1
-    )
-
+    distances = np.linalg.norm(crowd.pos - position, axis=1)
     nearest = np.argmin(distances)
-
     if distances[nearest] <= selection_radius:
         return int(nearest)
-
     return None
 
 def valid_pedestrian_position(position):
-
-    if pedestrian_collision_checker.is_collision(
-        position[0],
-        position[1],
-        radius=PED_RADIUS
-    ):
+    if pedestrian_collision_checker.is_collision(position[0], position[1], radius=PED_RADIUS):
         return False
-
-    distance = np.linalg.norm(
-        position - robot.pos
-    )
-
+    distance = np.linalg.norm(position - robot.pos)
     if distance <= ROBOT_RADIUS + PED_RADIUS:
         return False
-
     return True
 
 def draw_map(surface, cam_x, cam_y, cam_zoom):
-
     panel_width = surface.get_width()
     panel_height = surface.get_height()
-
     pixels_per_meter = BASE_SCALE * cam_zoom / cell
-
     left = cam_x - panel_width / (2 * pixels_per_meter)
     right = cam_x + panel_width / (2 * pixels_per_meter)
-
     bottom = cam_y - panel_height / (2 * pixels_per_meter)
     top = cam_y + panel_height / (2 * pixels_per_meter)
-
     x0 = max(0, int(np.floor(left / cell)))
     x1 = min(map_width, int(np.ceil(right / cell)))
-
     y0 = max(0, int(np.floor(map_height - top / cell)))
     y1 = min(map_height, int(np.ceil(map_height - bottom / cell)))
-
     if x1 <= x0 or y1 <= y0:
         return
-
-    region = pygame.Rect(
-        x0,
-        y0,
-        x1 - x0,
-        y1 - y0
-    )
-
+    region = pygame.Rect(x0, y0, x1 - x0, y1 - y0)
     cropped_map = campus_map.subsurface(region)
-
-    new_width = max(
-        1, round((x1 - x0) * BASE_SCALE * cam_zoom)
-    )
-
-    new_height = max(
-        1, round((y1 - y0) * BASE_SCALE * cam_zoom)
-    )
-
-    visible_map = pygame.transform.smoothscale(
-        cropped_map,
-        (new_width, new_height)
-    )
-
+    new_width = max(1, round((x1 - x0) * BASE_SCALE * cam_zoom))
+    new_height = max(1, round((y1 - y0) * BASE_SCALE * cam_zoom))
+    visible_map = pygame.transform.smoothscale(cropped_map, (new_width, new_height))
     world_x = x0 * cell
     world_y = MAP_HEIGHT_M - y0 * cell
-
-    screen_pos = world_to_screen(
-        world_x,
-        world_y,
-        cam_x,
-        cam_y,
-        cam_zoom,
-        panel_width,
-        panel_height
-    )
-
+    screen_pos = world_to_screen(world_x, world_y, cam_x, cam_y, cam_zoom, panel_width, panel_height)
     surface.blit(visible_map, screen_pos)
 
 def draw_route(surface, cam_x, cam_y, cam_zoom):
-
     panel_width = surface.get_width()
     panel_height = surface.get_height()
-
     points = []
-
     for point in route:
-
-        point_px = world_to_screen(
-            point[0],
-            point[1],
-            cam_x,
-            cam_y,
-            cam_zoom,
-            panel_width,
-            panel_height
-        )
-
+        point_px = world_to_screen(point[0], point[1], cam_x, cam_y, cam_zoom, panel_width, panel_height)
         points.append(point_px)
-
     if surface is main_panel:
         line_width = 4
     else:
         line_width = 2
-
     if len(points) > 1:
-
-        pygame.draw.lines(
-            surface,
-            (65, 160, 255),
-            False,
-            points,
-            line_width
-        )
-
+        pygame.draw.lines(surface, (65, 160, 255), False, points, line_width)
     if points:
-
-        pygame.draw.circle(
-            surface,
-            (50, 200, 100),
-            points[0],
-            6
-        )
-
-        pygame.draw.circle(
-            surface,
-            (255, 70, 70),
-            points[-1],
-            6
-        )
+        pygame.draw.circle( surface, (50, 200, 100), points[0], 6)
+        pygame.draw.circle(surface, (255, 70, 70), points[-1], 6)
 
 def print_performance_summary():
     efficiency = initial_route_length / distance_traveled * 100 if delivery_completed and distance_traveled > 0 else None
