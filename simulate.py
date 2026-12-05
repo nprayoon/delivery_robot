@@ -448,10 +448,13 @@ if __name__ == '__main__':
     parser.add_argument('--map', type=Path, default=cg.DEFAULT_MAP)
     args = parser.parse_args()
     try:
+        # Request delivery settings interactively if no buildings are specified
         if args.pickup is None and args.dropoff is None:
             interactive(args.map, gif=not args.no_gif)
+        # Require both pickup and drop-off buildings
         elif args.pickup is None or args.dropoff is None:
             parser.error('give both --from and --to, or neither to be asked')
+        # Run the simulation using command-line settings
         else:
             simulate(args.pickup, args.dropoff, n_peds=args.pedestrians,
                      ped_speed=args.ped_speed, floor=args.floor, from_floor=args.from_floor,
