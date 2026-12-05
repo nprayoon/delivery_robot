@@ -102,7 +102,6 @@ def _drop_duplicates(pts, min_gap=0.05):
 
 # Add intermediate points to maintain the desired route spacing
 def densify(route, spacing):
-    """Points along the polyline at most spacing meters apart (corners kept)."""
     route = _drop_duplicates(np.asarray(route, dtype=float))
     out = [route[0]]
     for a, b in zip(route[:-1], route[1:]):

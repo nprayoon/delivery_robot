@@ -130,7 +130,6 @@ class PlanningProblem:
     
     # Evaluate route validity and performance metrics
     def evaluate(self, path):
-        """Numbers to compare planners: validity, length, cost, climbing, steepest grade."""
         path = np.asarray(path, dtype=float)
         seg = np.linalg.norm(np.diff(path, axis=0), axis=1)
         cost = self.path_cost(path)

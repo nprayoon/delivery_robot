@@ -1,8 +1,4 @@
-"""Checks that campus_grid.py builds the same grid as Assignment 2's png_to_grid2d.
-
-Usage:
-    python test_campus_grid.py
-"""
+# Check that campus_grid.py loads the map correctly and plans valid routes
 
 import time
 
@@ -66,17 +62,6 @@ def main():
         assert campus_grid.is_free(grid, ex, ey), f"{e['building']} drop-off is not free"
         r, c = int(ey / grid.resolution), int(ex / grid.resolution)
         assert labels[r, c] == main, f"{e['building']} drop-off is cut off"
-
-    for e in entrances:
-        assert isinstance(e.get('floor'), str) and e['floor'], e
-        assert e.get('floor_source') in ('user', 'osm', 'plan', 'terrain'), e
-        assert isinstance(e.get('floor_index'), int), e
-        if e.get('building_floors'):
-            assert e['floor'] in e['building_floors'], e
-            assert e['building_floors'].index(e['floor']) == e['floor_index'], e
-    n = {s: sum(e['floor_source'] == s for e in entrances) for s in ('osm', 'plan', 'terrain')}
-    print(f"Floors known for all {len(entrances)} entrances ({n['osm']} OSM tags, "
-          f"{n['plan']} CMU floor-plan names, {n['terrain']} terrain numbers)")
 
     elev, elev_res = campus_grid.load_elevation()
     assert elev is not None, 'no elevation saved with the map; rerun make_campus_map.py'

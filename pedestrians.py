@@ -123,7 +123,6 @@ class Crowd:
 
     # Generate a new walking route for a pedestrian
     def _new_trip(self, i):
-        """Send pedestrian i along the sidewalks to a random point trip_m away."""
         d = np.linalg.norm(self.candidates - self.pos[i], axis=1)
         options = np.flatnonzero((d >= self.trip_m[0]) & (d <= self.trip_m[1]))
         if len(options) == 0:
@@ -168,7 +167,6 @@ class Crowd:
         return path[min(k + j + LOOKAHEAD_POINTS, len(path) - 1)]
 
     # Calculate the repulsive force from nearby walls
-    # Push (m/s^2) away from the nearest walls for points p (m, 2)
     def _wall_push(self, p):
         r = np.clip((p[:, 1] / self.wall_res).astype(int), 1, self.wall_dist.shape[0] - 2)
         c = np.clip((p[:, 0] / self.wall_res).astype(int), 1, self.wall_dist.shape[1] - 2)

@@ -126,8 +126,6 @@ FOLLOW_VIEW_M = 12.0
 follow_zoom = FOLLOW_SIZE * cell / (FOLLOW_VIEW_M * BASE_SCALE)
 
 robot_img = pygame.image.load(str(HERE / "assets" / "robot.png")).convert_alpha()
-FOLLOW_ROBOT_SIZE = 30
-MAIN_ROBOT_SIZE = round(0.8 * FOLLOW_ROBOT_SIZE)
 
 #Convert world coordinates to screen coordinates
 def world_to_screen(x, y, cam_x, cam_y, cam_zoom, panel_width, panel_height):
@@ -461,9 +459,6 @@ BACKTRACK_ANGLE = np.radians(100)
 
 # Generate obstacle points along the previously traveled route
 def route_behind(robot):
-    """Points covering the sidewalk the robot just drove along (from 1.5 m to
-    NO_BACKTRACK_M behind it on the current route), across the path's width,
-    so A* treats it as blocked and can't plan a route back the way it came."""
     s = controller.progress_arc()
     behind = np.arange(max(s - NO_BACKTRACK_M, 0.0), s - 1.5, 0.5)
     if len(behind) == 0:
@@ -477,7 +472,6 @@ def route_behind(robot):
 
 # Check if the new route turns backward beyond the allowed angle
 def turns_back(robot, new_route):
-    """True if new_route starts by heading back the way the robot came."""
     s = controller.progress_arc()
     forward = controller.points_at(np.array([s + 2.0]))[0] - controller.points_at(np.array([s]))[0]
     arc = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(new_route, axis=0), axis=1))]

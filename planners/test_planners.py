@@ -1,14 +1,4 @@
-"""Checks that A* returns valid, consistent paths on the delivery problem.
-
-From the delivery_robot folder:
-
-    python planners/test_planners.py
-
-A valid path starts at problem.start_xy, ends at problem.goal_xy, and every
-straight segment between consecutive points is allowed (finite
-problem.segment_cost): on the sidewalk, no stairs, no slope over the limit,
-and clear of obstacles.
-"""
+# Check that A* returns valid, consistent paths (run from delivery_robot: python planners/test_planners.py)
 
 import sys
 import time
@@ -27,8 +17,8 @@ DELIVERIES = [('Cohon University Center', 'Doherty Hall'),
               ('Scaife Hall', 'Purnell Center for the Arts')]
 
 
+# Check that a path is a valid solution of the problem and return its evaluation
 def check_path(problem, path):
-    """Assert that path is a valid solution of problem; return its evaluation."""
     path = np.asarray(path, dtype=float)
     assert path.ndim == 2 and path.shape[1] == 2, 'path must be an (N, 2) array'
     assert np.linalg.norm(path[0] - problem.start_xy) < 0.5, 'does not start at start'

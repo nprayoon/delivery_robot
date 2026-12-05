@@ -1,19 +1,12 @@
-"""Stand-in occupancy grid, used only when the Assignment 2 code is not found.
-
-It provides just what this project uses: cell values stored as log-odds in a
-flat array (row-major, row 0 at the south edge), the clamp and threshold
-values, and conversions between points and cells. It has no ray casting and
-no mapper, so campus_grid.py skips its mapping demo when this is in use.
-"""
+# Stand-in occupancy grid, used only when the Assignment 2 code is not found
 
 import math
 
 import numpy as np
 
 
+# Position in meters
 class Point:
-    """A position in meters."""
-
     def __init__(self, x=0.0, y=0.0):
         self.x = float(x)
         self.y = float(y)
@@ -35,9 +28,8 @@ class Point:
         return f'Point({self.x}, {self.y})'
 
 
+# Grid cell given by row (from the south edge) and column (from the west edge)
 class Cell:
-    """A grid cell: row (from the south edge) and column (from the west edge)."""
-
     def __init__(self, row=0, col=0):
         self.row = int(row)
         self.col = int(col)
@@ -53,13 +45,8 @@ def logodds(p):
     return math.log(p / (1.0 - p))
 
 
+# Occupancy grid with log-odds cell values (clamps and thresholds are given as probabilities)
 class SimpleGrid:
-    """Occupancy grid of width x height cells of size res meters.
-
-    Clamp and threshold values are given as probabilities and stored as
-    log-odds, like the cell values in data.
-    """
-
     def __init__(self, res, W, H, min_clamp, max_clamp, free_thres=0.13, occ_thres=0.7):
         self.resolution = res
         self.width = int(W)

@@ -36,9 +36,9 @@ class PurePursuit:
         self._predicting = False
         self.curve_speed = self._curve_speed_limits()
 
-    # Interpolate route coordinates at a given distance along the route
-    def _point_at(self, s):
-        s = np.clip(s, 0.0, self.arc[-1])
+    # Route coordinates at given distances along the route
+    def points_at(self, s):
+        s = np.clip(np.asarray(s, dtype=float), 0.0, self.arc[-1])
         return np.c_[np.interp(s, self.arc, self.route[:, 0]),
                      np.interp(s, self.arc, self.route[:, 1])]
     
@@ -47,9 +47,9 @@ class PurePursuit:
         # Find points before and after each route point
         half = CURVE_SPAN_M / 2
         s = self.arc
-        before = self._point_at(s - half)
-        here = self._point_at(s)
-        after = self._point_at(s + half)
+        before = self.points_at(s - half)
+        here = self.points_at(s)
+        after = self.points_at(s + half)
         # Calculate incoming and outgoing headings
         d_in = here - before
         d_out = after - here
@@ -74,10 +74,6 @@ class PurePursuit:
         stop = np.sqrt(2 * D_MAX * max(goal_distance - GOAL_TOLERANCE, 0.0))
         return min(v, stop)
 
-    # Return route coordinates at specified distances along the route
-    def points_at(self, s):
-        return self._point_at(np.asarray(s, dtype=float))
-    
     # Return the robot's current progress along the route in meters
     def progress_arc(self):
         return float(self.arc[self.progress])
@@ -98,12 +94,12 @@ class PurePursuit:
             nearest = self.progress
         lookahead = LOOKAHEAD + LOOKAHEAD_GAIN * abs(robot.v)
         target_distance = min(self.arc[nearest] + lookahead, self.arc[-1])
-        self.target = self._point_at(target_distance)[0]
+        self.target = self.points_at(target_distance)[0]
         if self.line_clear is not None:
             while (target_distance - self.arc[nearest] > MIN_LOOKAHEAD
                    and not self.line_clear(robot.pos, self.target)):
                 target_distance -= LOOKAHEAD_BACKOFF
-                self.target = self._point_at(target_distance)[0]
+                self.target = self.points_at(target_distance)[0]
         return self.target, self.arc[nearest]
 
     # Generate velocity commands and check if the robot has reached the destination

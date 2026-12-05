@@ -2,7 +2,6 @@ import numpy as np
 import campus_grid as cg
 
 from robot_model import ROBOT_RADIUS
-from pedestrians import PED_RADIUS
 
 class CollisionChecker:
 
@@ -31,11 +30,3 @@ class CollisionChecker:
         dy = np.maximum(np.abs((rows + 0.5) * res - y) - res / 2, 0)
         footprint = (dx[None, :] ** 2 + dy[:, None] ** 2) <= radius ** 2
         return int(np.count_nonzero(footprint & ~region))
-
-    # Calculate distances to pedestrians and check if circular radius overlap
-    def is_pedestrian_collision(self, x, y, pedestrians):
-        if len(pedestrians) == 0:
-            return False
-        robot_pos = np.array([x, y])
-        distances = np.linalg.norm(pedestrians - robot_pos, axis=1)
-        return bool(np.any(distances <= ROBOT_RADIUS + PED_RADIUS))

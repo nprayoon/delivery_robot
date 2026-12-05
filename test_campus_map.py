@@ -1,8 +1,4 @@
-"""Load the campus PNG with Assignment 2's Grid2D and check it.
-
-Usage:
-    python test_campus_map.py [maps/cmu_campus.png]
-"""
+# Load the campus map with Assignment 2's Grid2D and check it
 
 import json
 import sys

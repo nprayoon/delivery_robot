@@ -1,26 +1,4 @@
-"""Delivery simulation: the robot drives its route among pedestrians.
-
-Every DT seconds the pedestrians move (or stand still, with speed 0), the
-robot looks for pedestrians within its sensor range, and the baseline
-controller decides what to do:
-
-- If a pedestrian it can see is on its path ahead, it replans the A* route
-  around every pedestrian it remembers (pedestrians become temporary
-  obstacles). It remembers people standing still until it sees them
-  elsewhere, and people walking for MEMORY_MOVING seconds, so it does not
-  forget someone it has just passed and switch back to a route they block.
-- If someone is in its lane closer than its stopping distance (v^2 / 2a plus
-  room for both bodies), it brakes and waits.
-- Otherwise it drives at up to V_MAX, with acceleration limited to A_MAX.
-
-Metrics are printed and the run is saved as an animation that follows the
-robot (docs/simulation_follow.gif), one of the whole campus map
-(docs/simulation_map.gif), and an overview picture (docs/simulation.png).
-
-    python simulate.py                       (asks for buildings, floors, crowd size)
-    python simulate.py --from "Cohon University Center" --to "Doherty Hall" --pedestrians 30
-    python simulate.py --from "Hunt Library" --to "Wean Hall" --ped-speed 1.2
-"""
+# Delivery simulation: the robot drives its route among pedestrians and saves pictures and GIFs
 
 import argparse
 import time
@@ -54,19 +32,13 @@ def _at(path, arc, s):
     return np.array([np.interp(s, arc, path[:, 0]), np.interp(s, arc, path[:, 1])])
 
 
+# Calculate the distance at which the robot must start braking for a person in its lane
 def stopping_distance(v):
-    """Center-to-center distance at which the robot must start braking for a
-    person in its lane: braking distance v^2 / (2 A_MAX), both bodies, a margin."""
     return v * v / (2.0 * A_MAX) + ROBOT_RADIUS + PED_RADIUS + STOP_MARGIN
 
 
+# Simulate one delivery and return its metrics and animation frames
 def run(gt, elev, elev_res, route, goal_xy, crowd, max_time=None, record_every=2.0):
-    """Simulate one delivery.
-
-    Returns a dict with the metrics and 'frames': snapshots every
-    record_every seconds (robot position, heading, speed, path ahead, status,
-    pedestrian positions and which ones the robot sees).
-    """
     path = np.asarray(route, dtype=float)
     arc = _arc(path)
     s, v, t = 0.0, 0.0, 0.0
@@ -164,8 +136,8 @@ def run(gt, elev, elev_res, route, goal_xy, crowd, max_time=None, record_every=2
     return m
 
 
+# Create the RGB campus image and its cell size (row 0 = south)
 def _background(gt, png_path, step=2):
-    """RGB campus image (every step-th cell) and its cell size, row 0 = south."""
     free = cg.free_mask(gt)[::step, ::step]
     rgb = np.empty(free.shape + (3,), dtype=np.uint8)
     rgb[:] = (38, 52, 44)
@@ -179,8 +151,8 @@ def _background(gt, png_path, step=2):
     return rgb, gt.resolution * step
 
 
+# Save a GIF zoomed in on the robot that follows it
 def save_animation(result, rgb, cell, out, window_m=50.0, fps=6):
-    """GIF zoomed in on the robot, following it (a 50 m window)."""
     import matplotlib
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
@@ -260,8 +232,8 @@ def save_animation(result, rgb, cell, out, window_m=50.0, fps=6):
     plt.close(fig)
 
 
+# Save a GIF of the whole campus map
 def save_map_animation(result, rgb, cell, start, goal, out, fps=6, shrink=3):
-    """GIF of the whole campus map: the robot and pedestrians move on a fixed view."""
     import matplotlib
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
@@ -341,8 +313,8 @@ def save_map_animation(result, rgb, cell, start, goal, out, fps=6, shrink=3):
     plt.close(fig)
 
 
+# Save a picture of the driven path and where people stood
 def save_overview(result, rgb, cell, start, goal, crowd_start, out):
-    """Picture of the whole delivery: the driven path and where people stood."""
     import matplotlib
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
@@ -368,9 +340,9 @@ def save_overview(result, rgb, cell, start, goal, crowd_start, out):
     plt.close(fig)
 
 
+# Plan a delivery, place pedestrians, run it, print metrics and save pictures
 def simulate(pickup, dropoff, n_peds=20, ped_speed=0.0, floor=None, from_floor=None,
              seed=0, gif=True, png_path=cg.DEFAULT_MAP, out_dir=HERE / 'docs'):
-    """Plan a delivery, place pedestrians, run it, print metrics, save pictures."""
     gt, _ = cg.load_campus_grid(png_path)
     entrances = cg.load_entrances(png_path)
     elev, elev_res = cg.load_elevation(png_path)
@@ -420,8 +392,8 @@ def simulate(pickup, dropoff, n_peds=20, ped_speed=0.0, floor=None, from_floor=N
     return result
 
 
+# Ask for the delivery and the crowd in the terminal, then simulate
 def interactive(png_path=cg.DEFAULT_MAP, gif=True):
-    """Ask for the delivery and the crowd in the terminal, then simulate."""
     entrances = cg.load_entrances(png_path)
     names = cg.building_names(entrances)
     print('Buildings the robot can deliver between (~ = floor estimated):')

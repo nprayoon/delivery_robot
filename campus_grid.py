@@ -178,7 +178,6 @@ def load_elevation(png_path=DEFAULT_MAP):
 
 # Estimate elevation at world coordinates using bilinear interpolation
 def elevation_at(elev, elev_res, xy):
-    """Bilinear elevation (m) at points xy, an (N, 2) array in map meters."""
     xy = np.atleast_2d(np.asarray(xy, dtype=float))
     c = np.clip(xy[:, 0] / elev_res - 0.5, 0, elev.shape[1] - 1.001)
     r = np.clip(xy[:, 1] / elev_res - 0.5, 0, elev.shape[0] - 1.001)
@@ -255,15 +254,12 @@ def _prepare(grid, step_m, elevation, elev_res, smooth_m, max_grade, agent_radiu
 
 # Smooth elevation data to reduce noise while preserving terrain slopes
 def smooth_elevation(elevation, elev_res, smooth_m=SMOOTH_M):
-    """Gaussian-smoothed terrain, so a curb or a 1 m data bump does not read as
-    a steep slope while real hills stay."""
     if elevation is None or smooth_m <= 0:
         return elevation
     return cv2.GaussianBlur(elevation, (0, 0), smooth_m / elev_res)
 
 # Plan a terrain-aware route using A*
 # Costs include distance, elevation changes, steep slopes, and obstacle proximity
-# Temporary obstacles block cells while pedestrians add traversal costs
 def plan_route(grid, start_xy, goal_xy, step_m=0.5, elevation=None, elev_res=1.0,
                climb_weight=CLIMB_WEIGHT, descent_weight=DESCENT_WEIGHT,
                max_grade=MAX_GRADE, smooth_m=SMOOTH_M, obstacles=None, obstacle_radius=0.8, agent_radius=ROBOT_RADIUS,
@@ -537,7 +533,6 @@ def _demo_rest(gt, png_path, entrances, elev, elev_res, start, goal, route, seg,
 
 # Summarize building entrances and available floors
 def describe_building(name, entrances):
-    """One line about a building's doors and floors, e.g. for --list."""
     mine = sorted((e for e in entrances if e['building'] == name and e.get('floor')),
                   key=lambda e: e['floor_index'])
     doors = list(dict.fromkeys(floor_label(e) for e in mine))
@@ -549,7 +544,6 @@ def describe_building(name, entrances):
 
 # Prompt the user to select a building by name or number
 def ask_building(prompt, names):
-    """Ask for a building by its number in the list or (part of) its name."""
     while True:
         answer = input(prompt).strip()
         if answer.isdigit() and 1 <= int(answer) <= len(names):

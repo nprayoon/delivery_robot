@@ -117,8 +117,6 @@ class LocalPlanner:
 
     # Generate a safe reversing command to move away from obstacles
     def _back_off(self, robot, pedestrians, pedestrian_velocities, follower=None):
-        """Back up in a straight line (no steering), or None if that isn't safe
-        for at least BACKUP_MIN_SAFE seconds (a wall or person behind)."""
         trajectory = self.predict_trajectory(robot, REVERSE_SPEED, 0.0)
         trajectory = trajectory[:int(round(REVERSE_TIME / PREDICTION_DT)) + 1]
         n_safe = self.safe_steps(trajectory, pedestrians, pedestrian_velocities)
@@ -126,10 +124,6 @@ class LocalPlanner:
             return None
         self.best_trajectory = trajectory[:n_safe]
         return REVERSE_SPEED, 0.0
-
-    # Check if the entire predicted trajectory is safe
-    def is_safe(self, trajectory, pedestrians, pedestrian_velocities):
-        return self.safe_steps(trajectory, pedestrians, pedestrian_velocities) == len(trajectory)
 
     # Select velocity commands based on trajectory safety and cost
     def control(self, robot, target, v_ref, omega_ref, pedestrians, pedestrian_velocities, follower=None):
