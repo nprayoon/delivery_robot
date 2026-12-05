@@ -1,15 +1,14 @@
 # Campus Delivery Robot (16-362 project)
 
-A simulated two-wheeled robot that delivers between CMU buildings. The campus
-map comes from OpenStreetMap (sidewalks, buildings, doors) and USGS 3DEP
-(ground elevation). The robot plans an A* route to the right door that avoids
-stairs and steep slopes, follows it with Pure Pursuit, and uses a local planner
-to get around walls and pedestrians. The pedestrians walk their own routes and
-move out of each other's way and the robot's.
+A simulated two-wheeled robot that delivers between CMU buildings. The campus map comes from OpenStreetMap (sidewalks, buildings, doors) and USGS 3DEP (ground elevation). The robot plans an A* route to the right door that avoids stairs and steep slopes, follows it with Pure Pursuit, and uses a local planner to get around walls and pedestrians. The pedestrians walk their own routes and move out of each other's way and the robot's.
 
 ![Demo delivery](docs/campus_grid_demo.png)
 
 ## How to run
+
+# Launch the interactive simulator with default delivery settings
+python pygame_simulation.py
+
 
 These commands are for Windows PowerShell. Run them one line at a time.
 
@@ -67,12 +66,12 @@ program prints the list. Type `deactivate` to leave the environment.
 | `campus_grid.py` | Loads the map as an occupancy grid, plans routes with A* (`plan_route`, `plan_delivery`), and runs a demo delivery. |
 | `simple_grid.py` | Grid class used when the Assignment 2 code isn't present (see Setup). |
 | `planners/problem.py` | `PlanningProblem`: the map, start, goal, driving rules and costs. |
-| `planners/astar.py` | `astar(problem)`, A* on a 0.5 m grid. |
-| `route_smoothing.py` | Turns A*'s grid staircase into straight segments with rounded corners. |
+| `planners/astar.py` | Implements slope-aware A* search on a configurable planning grid. |
+| `route_smoothing.py` | Simplifies grid-based routes using straight-line shortcuts and corner rounding. |
 | `robot_model.py` | The two-wheeled (differential-drive) robot and its size, speed, acceleration and turning limits. |
 | `controller.py` | Pure Pursuit path following, slowing for corners and stopping at the door. |
 | `local_planner.py` | Picks the speed and turn rate every 0.1 s, avoids walls and people, and backs up when stuck. |
-| `collision.py` | Checks the robot's circular footprint against walls and pedestrians. |
+| `collision.py` | Checks the robot's circular footprint against occupied grid cells. |
 | `pedestrians.py` | Pedestrians that walk trips along the sidewalks (social force model). |
 | `pygame_simulation.py` | The main simulator: interactive window, batch runs, saved results and path pictures. |
 | `simulate.py` | Older simulator without a window that saves GIFs. Its robot is a simple point model. |
@@ -194,6 +193,29 @@ Every saved delivery writes these files to `results/` (or the batch folder):
 | `delivery_<time>.png` | Graphs of remaining distance, speed and distance traveled |
 | `delivery_<time>_path.png` | Map with the planned route, the final route if it replanned, the path driven, and the pedestrians |
 | `delivery_summary.csv` | One row per delivery: success, time, planned and actual distance, path efficiency, collision attempts, near misses (under 0.2 m), closest gap to a person, time stopped, replans, and how far from the door it stopped |
+
+### Evaluation metrics
+
+The simulator evaluates delivery performance using the following metrics:
+
+- Delivery success: whether the robot reaches its planned destination.
+- Delivery time: total simulated time required to complete the delivery.
+- Planned distance: length of the initial planned route.
+- Actual distance: total distance traveled by the robot.
+- Path efficiency: planned distance divided by actual distance, multiplied by 100.
+- Collision attempts: number of attempted movements rejected by collision checking.
+- Near misses: pedestrian interactions with clearance below 0.2 m.
+- Minimum clearance: minimum distance between the robot and pedestrian footprints.
+- Stopped time: total time the robot remains nearly stationary.
+- Successful and failed replans: outcomes of global replanning attempts.
+- Final error: distance between the final robot position and planned destination.
+- Entrance error: distance between the final robot position and the selected building entrance or delivery point.
+
+Path efficiency is calculated as:
+
+Path Efficiency (%) = (Initial Planned Distance / Actual Distance Traveled) × 100
+
+This metric may exceed 100% if the robot takes a shorter route than the original planned route.
 
 ## How it works
 
