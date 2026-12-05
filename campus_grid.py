@@ -260,6 +260,7 @@ def smooth_elevation(elevation, elev_res, smooth_m=SMOOTH_M):
 
 # Plan a terrain-aware route using A*
 # Costs include distance, elevation changes, steep slopes, and obstacle proximity
+# Temporary obstacles block cells while pedestrians add traversal costs
 def plan_route(grid, start_xy, goal_xy, step_m=0.5, elevation=None, elev_res=1.0,
                climb_weight=CLIMB_WEIGHT, descent_weight=DESCENT_WEIGHT,
                max_grade=MAX_GRADE, smooth_m=SMOOTH_M, obstacles=None, obstacle_radius=0.8, agent_radius=ROBOT_RADIUS,

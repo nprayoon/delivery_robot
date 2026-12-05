@@ -69,7 +69,9 @@ def main():
     assert abs(elev.shape[0] * elev_res - grid.height * grid.resolution) < 1.0
     assert 200 < elev.min() and elev.max() < 400, 'elevation out of the expected range'
 
-    pts = np.array([e['delivery_xy'] for e in entrances])
+    reachable = [e for e in entrances
+                 if campus_grid.drivable_gap(grid, e['delivery_xy'], elev, elev_res) < 1.0]
+    pts = np.array([e['delivery_xy'] for e in reachable])
     d = np.linalg.norm(pts[:, None] - pts[None], axis=2)
     i, j = np.unravel_index(np.argmax(d), d.shape)
     route = campus_grid.plan_route(grid, pts[i], pts[j], elevation=elev, elev_res=elev_res)
@@ -84,7 +86,7 @@ def main():
     assert stats['max_grade'] <= campus_grid.MAX_GRADE + 0.01, stats
     n_curb = sum(e['curbside'] for e in entrances)
     print(f'{len(entrances)} entrances usable ({n_curb} curbside); delivery '
-          f'{entrances[i]["building"]} -> {entrances[j]["building"]}: '
+          f'{reachable[i]["building"]} -> {reachable[j]["building"]}: '
           f"{stats['length_m']:.0f} m, climb {stats['climb_m']:.1f} m, "
           f"steepest {stats['max_grade'] * 100:.1f}%, ends {miss:.2f} m from the drop-off")
 

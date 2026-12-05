@@ -167,6 +167,7 @@ class Crowd:
         return path[min(k + j + LOOKAHEAD_POINTS, len(path) - 1)]
 
     # Calculate the repulsive force from nearby walls
+    # Push (m/s^2) away from the nearest walls for points p (m, 2)
     def _wall_push(self, p):
         r = np.clip((p[:, 1] / self.wall_res).astype(int), 1, self.wall_dist.shape[0] - 2)
         c = np.clip((p[:, 0] / self.wall_res).astype(int), 1, self.wall_dist.shape[1] - 2)
