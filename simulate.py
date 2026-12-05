@@ -11,6 +11,7 @@ from pedestrians import PED_RADIUS, Crowd
 
 HERE = Path(__file__).resolve().parent
 
+# Robot movement parameters
 DT = 0.1
 V_MAX = 1.6
 A_MAX = 1.0
@@ -23,11 +24,11 @@ MEMORY_MOVING = 3.0
 STILL_SPEED = 0.2
 NEAR_MISS = 0.2
 
-
+# Calculate cumulative distance along the route
 def _arc(path):
     return np.r_[0, np.cumsum(np.linalg.norm(np.diff(path, axis=0), axis=1))]
 
-
+# Interpolate the robot's position at a given distance along the route
 def _at(path, arc, s):
     return np.array([np.interp(s, arc, path[:, 0]), np.interp(s, arc, path[:, 1])])
 
@@ -36,7 +37,6 @@ def _at(path, arc, s):
 def stopping_distance(v):
     return v * v / (2.0 * A_MAX) + ROBOT_RADIUS + PED_RADIUS + STOP_MARGIN
 
-
 # Simulate one delivery and return its metrics and animation frames
 def run(gt, elev, elev_res, route, goal_xy, crowd, max_time=None, record_every=2.0):
     path = np.asarray(route, dtype=float)
@@ -44,29 +44,34 @@ def run(gt, elev, elev_res, route, goal_xy, crowd, max_time=None, record_every=2
     s, v, t = 0.0, 0.0, 0.0
     max_time = max_time or 3.0 * arc[-1] / V_MAX + 120.0
     last_replan = -1e9
+    # Initialize delivery performance metrics
     m = {'stopped_s': 0.0, 'replans': 0, 'replan_failures': 0, 'min_gap_m': np.inf,
          'near_misses': 0, 'contacts': 0, 'driven_m': 0.0}
     close_now = np.zeros(len(crowd), dtype=bool)
     touching_now = np.zeros(len(crowd), dtype=bool)
+    # Initialize animation frames and robot trajectory
     frames, trail = [], [path[0].copy()]
     next_frame = 0.0
     status = 'driving'
+    # Initialize memory of previously detected pedestrians
     known_pos = np.zeros((len(crowd), 2))
     known_t = np.full(len(crowd), -np.inf)
     known_moving = np.zeros(len(crowd), dtype=bool)
 
     while t < max_time:
+        # Calculate robot position and heading along the route
         pos = _at(path, arc, s)
         heading_pt = _at(path, arc, min(s + 0.5, arc[-1]))
         heading = heading_pt - pos
         heading = heading / (np.linalg.norm(heading) + 1e-9)
+        # Update pedestrian movement
         crowd.step(DT, robot_pos=pos, robot_radius=ROBOT_RADIUS, robot_vel=v * heading)
         ahead_end = min(s + SENSOR_RANGE, arc[-1])
-
+        # Detect pedestrians within the sensing range
         rel = crowd.pos - pos
         dist = np.linalg.norm(rel, axis=1)
         seen = dist < SENSOR_RANGE
-
+        # Estimate detected pedestrian movement from previous observations
         idx = np.flatnonzero(seen)
         before = np.isfinite(known_t[idx])
         moved = np.linalg.norm(crowd.pos[idx] - known_pos[idx], axis=1)
@@ -75,12 +80,13 @@ def run(gt, elev, elev_res, route, goal_xy, crowd, max_time=None, record_every=2
         known_pos[idx] = crowd.pos[idx]
         known_t[idx] = t
         remembered = np.isfinite(known_t) & (~known_moving | (t - known_t < MEMORY_MOVING))
-
+        # Check whether detected pedestrians obstruct the upcoming route
         ahead = path[(arc >= s) & (arc <= ahead_end)]
         conflict = False
         if seen.any() and len(ahead):
             d_path = np.min(np.linalg.norm(ahead[:, None] - crowd.pos[seen][None], axis=2), axis=0)
             conflict = bool((d_path < PASS_CLEARANCE).any())
+        # Replan around remembered pedestrians if the route is obstructed
         if conflict and t - last_replan >= REPLAN_EVERY:
             last_replan = t
             try:
@@ -93,25 +99,30 @@ def run(gt, elev, elev_res, route, goal_xy, crowd, max_time=None, record_every=2
                 m['replans'] += 1
             except RuntimeError:
                 m['replan_failures'] += 1
-
+        # Calculate pedestrian distances parallel and perpendicular to the robot heading
         along = rel @ heading
         across = np.abs(rel[:, 0] * heading[1] - rel[:, 1] * heading[0])
+        # Check whether a pedestrian is within the robot's braking distance
         in_lane = across < ROBOT_RADIUS + PED_RADIUS + 0.1
         in_front = in_lane & (along > 0.0) & (along < stopping_distance(v))
         blocked = bool(in_front.any())
+        # Accelerate or brake depending on whether the route is blocked
         v_target = 0.0 if blocked else V_MAX
         v = float(np.clip(v_target, v - A_MAX * DT, v + A_MAX * DT))
+        # Update route progress, traveled distance, and elapsed time
         step = min(v * DT, arc[-1] - s)
         s += step
         m['driven_m'] += step
         t += DT
+        # Record stopped time and update the robot's status
         if v < 0.05:
             m['stopped_s'] += DT
         status = 'stopped: person in the way' if blocked else (
             'replanned around people' if t - last_replan < 1.5 and m['replans'] else 'driving')
-
+        # Calculate clearance between the robot and pedestrians
         pos = _at(path, arc, s)
         gap = np.linalg.norm(crowd.pos - pos, axis=1) - ROBOT_RADIUS - PED_RADIUS
+        # Record minimum clearance, near misses, and contacts
         if len(gap):
             m['min_gap_m'] = min(m['min_gap_m'], float(gap.min()))
             close = gap < NEAR_MISS
@@ -120,15 +131,17 @@ def run(gt, elev, elev_res, route, goal_xy, crowd, max_time=None, record_every=2
             m['contacts'] += int((touching & ~touching_now).sum())
             close_now, touching_now = close, touching
         trail.append(pos.copy())
-
+        
+        # Save simulation states at regular intervals for animation
         if t >= next_frame:
             next_frame += record_every
             frames.append({'t': t, 'pos': pos.copy(), 'heading': heading.copy(), 'v': v,
                            'path_ahead': path[arc >= s].copy(), 'status': status,
                            'peds': crowd.pos.copy(), 'seen': seen.copy()})
+        # End the simulation when the robot reaches its destination    
         if s >= arc[-1] - 1e-6:
             break
-
+    # Return final delivery metrics and recorded simulation states
     m['time_s'] = t
     m['arrived'] = bool(s >= arc[-1] - 1e-6)
     m['trail'] = np.array(trail)
